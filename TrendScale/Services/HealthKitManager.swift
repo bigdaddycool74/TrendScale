@@ -11,21 +11,26 @@ final class HealthKitManager {
     static let shared = HealthKitManager()
 
     var isHealthDataAvailable: Bool = HKHealthStore.isHealthDataAvailable()
-    var isConnected: Bool = UserDefaults.standard.bool(forKey: Self.connectedKey)
+    var isConnected: Bool = false
     var isSyncing: Bool = false
-    var lastSyncDate: Date? = UserDefaults.standard.object(forKey: Self.lastSyncKey) as? Date
+    var lastSyncDate: Date? = nil
     var lastSyncSummary: String = ""
     var errorMessage: String? = nil
 
-    private let healthStore: HKHealthStore? = HKHealthStore.isHealthDataAvailable() ? HKHealthStore() : nil
-    private var observerQuery: HKObserverQuery? = nil
-    private var observedProfileId: UUID? = nil
+    @ObservationIgnored private let healthStore: HKHealthStore? = HKHealthStore.isHealthDataAvailable() ? HKHealthStore() : nil
+    @ObservationIgnored private var observerQuery: HKObserverQuery? = nil
+    @ObservationIgnored private var observedProfileId: UUID? = nil
+    @ObservationIgnored private var observedProfile: UserProfile? = nil
+    @ObservationIgnored private var observedContext: ModelContext? = nil
 
     private static let connectedKey = "trendscale_hk_connected"
     private static let lastSyncKey = "trendscale_hk_last_sync"
     private static let anchorKey = "trendscale_hk_bodymass_anchor"
 
-    private init() {}
+    private init() {
+        self.isConnected = UserDefaults.standard.bool(forKey: HealthKitManager.connectedKey)
+        self.lastSyncDate = UserDefaults.standard.object(forKey: HealthKitManager.lastSyncKey) as? Date
+    }
 
     // MARK: - Authorization & Full Historical Import
 
@@ -229,6 +234,10 @@ final class HealthKitManager {
             return
         }
 
+        // Keep main-actor references so the @Sendable HKObserverQuery callback never captures non-Sendable types
+        observedProfile = profile
+        observedContext = context
+
         // Run an immediate anchored fetch on launch / foreground
         await fetchAnchoredUpdates(for: profile, context: context)
 
@@ -249,7 +258,9 @@ final class HealthKitManager {
                 return
             }
             Task { @MainActor [weak self] in
-                await self?.fetchAnchoredUpdates(for: profile, context: context)
+                if let self, let activeProfile = self.observedProfile, let activeContext = self.observedContext {
+                    await self.fetchAnchoredUpdates(for: activeProfile, context: activeContext)
+                }
                 completionHandler()
             }
         }
