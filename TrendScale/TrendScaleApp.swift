@@ -1,11 +1,17 @@
 import SwiftUI
 import SwiftData
-import CloudKit
 import UIKit
 
 @main
 struct TrendScaleApp: App {
     static private(set) var isCloudKitConfigured: Bool = false
+
+    static var cloudKitStatusDetail: String {
+        if isCloudKitConfigured && FileManager.default.ubiquityIdentityToken != nil {
+            return "iCloud Private Sync (Automatic)"
+        }
+        return "Local on-device storage"
+    }
 
     let modelContainer: ModelContainer
 
@@ -47,35 +53,6 @@ struct TrendScaleApp: App {
             Self.isCloudKitConfigured = false
         } catch {
             fatalError("Failed to initialize TrendScale SwiftData container: \(error)")
-        }
-    }
-
-    /// Asynchronously verifies whether the CloudKit container is actually reachable and signed in.
-    static func checkRealCloudKitStatus() async -> (isActive: Bool, detail: String) {
-        guard isCloudKitConfigured else {
-            return (false, "Local device storage (iCloud unavailable)")
-        }
-        guard FileManager.default.ubiquityIdentityToken != nil else {
-            return (false, "Sign in to iCloud in iOS Settings")
-        }
-        do {
-            let status = try await CKContainer(identifier: "iCloud.com.bigdaddycool74.TrendScale").accountStatus()
-            switch status {
-            case .available:
-                return (true, "iCloud.com.bigdaddycool74.TrendScale")
-            case .noAccount:
-                return (false, "No iCloud account signed in")
-            case .restricted:
-                return (false, "iCloud access restricted")
-            case .temporarilyUnavailable:
-                return (false, "iCloud temporarily unavailable")
-            case .couldNotDetermine:
-                return (false, "Local storage (iCloud status undetermined)")
-            @unknown default:
-                return (false, "Local storage active")
-            }
-        } catch {
-            return (false, "Local storage (CloudKit not provisioned)")
         }
     }
 

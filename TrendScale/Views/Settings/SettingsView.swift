@@ -33,8 +33,14 @@ struct SettingsView: View {
     @State private var importAlertMessage: String = ""
     @State private var showingImportAlert: Bool = false
     @State private var showingClearDataConfirm: Bool = false
-    @State private var isCloudKitLive: Bool = TrendScaleApp.isCloudKitConfigured
-    @State private var cloudKitDetail: String = "Checking iCloud status..."
+
+    private var isCloudKitLive: Bool {
+        TrendScaleApp.isCloudKitConfigured && FileManager.default.ubiquityIdentityToken != nil
+    }
+
+    private var cloudKitDetail: String {
+        TrendScaleApp.cloudKitStatusDetail
+    }
 
     @State private var goalWeightText: String = ""
     @State private var startWeightOverrideText: String = ""
@@ -208,11 +214,6 @@ struct SettingsView: View {
                     openProfilesManager = false
                     showingManageProfiles = true
                 }
-            }
-            .task {
-                let status = await TrendScaleApp.checkRealCloudKitStatus()
-                isCloudKitLive = status.isActive
-                cloudKitDetail = status.detail
             }
             .onChange(of: openProfilesManager) { _, shouldOpen in
                 if shouldOpen {
