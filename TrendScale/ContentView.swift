@@ -72,6 +72,10 @@ struct ContentView: View {
                                 p.isActive = (p.id == chosen.id)
                             }
                             try? modelContext.save()
+                            WidgetSnapshotSync.publish(for: chosen)
+                            Task {
+                                await HealthKitManager.shared.startObservingBodyMass(for: chosen, context: modelContext)
+                            }
                         }
                     )
                     .tabItem {
@@ -107,10 +111,23 @@ struct ContentView: View {
                     lockManager.lockIfEnabled(profile.useFaceIDLock)
                 }
             }
+            if let profile = activeProfile {
+                WidgetSnapshotSync.publish(for: profile)
+                Task {
+                    await HealthKitManager.shared.startObservingBodyMass(for: profile, context: modelContext)
+                }
+            }
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .background, let profile = activeProfile {
+            guard let profile = activeProfile else { return }
+            if newPhase == .background {
                 lockManager.lockIfEnabled(profile.useFaceIDLock)
+                WidgetSnapshotSync.publish(for: profile)
+            } else if newPhase == .active {
+                WidgetSnapshotSync.publish(for: profile)
+                Task {
+                    await HealthKitManager.shared.startObservingBodyMass(for: profile, context: modelContext)
+                }
             }
         }
     }

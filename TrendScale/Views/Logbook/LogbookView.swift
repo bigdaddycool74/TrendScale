@@ -276,8 +276,12 @@ struct LogbookView: View {
     }
 
     private func deleteEntry(_ entry: WeightEntry) {
+        Task {
+            await HealthKitManager.shared.deleteEntryFromAppleHealth(entry)
+        }
         modelContext.delete(entry)
         try? modelContext.save()
+        WidgetSnapshotSync.publish(for: profile)
     }
 
     private func handleCSVImport(result: Result<[URL], Error>) {
@@ -311,6 +315,7 @@ struct LogbookView: View {
                     modelContext.insert(entry)
                 }
                 try modelContext.save()
+                WidgetSnapshotSync.publish(for: profile)
 
                 importAlertTitle = "Import Complete (\(parsed.formatName))"
                 importAlertMessage = "Imported \(dedup.uniqueRows.count) weigh-in(s). Skipped \(dedup.skippedDuplicates) duplicate(s) and \(parsed.invalidCount) unrecognized row(s)."

@@ -16,6 +16,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Compute auto-incrementing version
+        id: version
+        run: |
+          VERSION="0.0.${{ github.run_number }}"
+          BUILD_NUM="${{ github.run_number }}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "Computed Version: $VERSION (Build $BUILD_NUM)"
+          sed -i '' "s/MARKETING_VERSION: \"[^\"]*\"/MARKETING_VERSION: \"$VERSION\"/g" project.yml
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \"[^\"]*\"/CURRENT_PROJECT_VERSION: \"$BUILD_NUM\"/g" project.yml
+          grep -E "MARKETING_VERSION|CURRENT_PROJECT_VERSION" project.yml
+
       - name: Install XcodeGen
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then
@@ -26,29 +38,51 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build unsigned Release app
+      - name: Build unsigned Release app and widget extension
         run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          BUILD_NUM="${{ steps.version.outputs.build }}"
           xcodebuild \
             -project TrendScale.xcodeproj \
             -scheme TrendScale \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUM" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             clean build
 
-      - name: Package clean TrendScale.ipa
+      - name: Verify embedded widget extension and package TrendScale.ipa
         run: |
           APP_PATH="build/Build/Products/Release-iphoneos/TrendScale.app"
+          WIDGET_PATH="$APP_PATH/PlugIns/TrendScaleWidget.appex"
+
           if [ ! -d "$APP_PATH" ]; then
             echo "Error: $APP_PATH not found"
             exit 1
           fi
+
+          if [ ! -d "$WIDGET_PATH" ]; then
+            echo "Error: Embedded TrendScaleWidget.appex not found in $APP_PATH/PlugIns/"
+            ls -la "$APP_PATH"
+            exit 1
+          fi
+
+          echo "Main App Version: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist") (Build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Info.plist"))"
+          echo "Widget Version:   $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$WIDGET_PATH/Info.plist") (Build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$WIDGET_PATH/Info.plist"))"
+
           rm -rf Payload dist
           mkdir -p Payload dist
           cp -R "$APP_PATH" Payload/TrendScale.app
+
+          if [ ! -d "Payload/TrendScale.app/PlugIns/TrendScaleWidget.appex" ]; then
+            echo "Error: TrendScaleWidget.appex missing from Payload/TrendScale.app/PlugIns/"
+            exit 1
+          fi
+
           zip -qry dist/TrendScale.ipa Payload
           rm -rf Payload
           ls -lh dist/TrendScale.ipa
@@ -56,6 +90,6 @@ jobs:
       - name: Upload TrendScale.ipa artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TrendScale-Unsigned-IPA
+          name: TrendScale-v${{ steps.version.outputs.version }}-ipa
           path: dist/TrendScale.ipa
           if-no-files-found: error

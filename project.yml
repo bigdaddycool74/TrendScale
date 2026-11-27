@@ -10,6 +10,8 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    MARKETING_VERSION: "0.0.2"
+    CURRENT_PROJECT_VERSION: "2"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
     CODE_SIGN_IDENTITY: ""
@@ -24,18 +26,61 @@ targets:
       - path: TrendScale
         excludes:
           - Info.plist
+          - TrendScale.entitlements
+    dependencies:
+      - target: TrendScaleWidget
+        embed: true
+        codeSign: false
     settings:
       base:
         PRODUCT_NAME: TrendScale
         PRODUCT_BUNDLE_IDENTIFIER: com.bigdaddycool74.TrendScale
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.0.2"
+        CURRENT_PROJECT_VERSION: "2"
         INFOPLIST_FILE: TrendScale/Info.plist
         GENERATE_INFOPLIST_FILE: "NO"
+        CODE_SIGN_ENTITLEMENTS: TrendScale/TrendScale.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG"
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          SWIFT_COMPILATION_MODE: wholemodule
+          ENABLE_TESTABILITY: "NO"
+
+  TrendScaleWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: TrendScaleWidget
+        excludes:
+          - Info.plist
+          - TrendScaleWidget.entitlements
+      - path: TrendScale/Services/WidgetDataBridge.swift
+    settings:
+      base:
+        PRODUCT_NAME: TrendScaleWidget
+        PRODUCT_BUNDLE_IDENTIFIER: com.bigdaddycool74.TrendScale.TrendScaleWidget
+        MARKETING_VERSION: "0.0.2"
+        CURRENT_PROJECT_VERSION: "2"
+        INFOPLIST_FILE: TrendScaleWidget/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        CODE_SIGN_ENTITLEMENTS: TrendScaleWidget/TrendScaleWidget.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+          - "@executable_path/../../Frameworks"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGN_IDENTITY: ""
@@ -52,6 +97,7 @@ schemes:
     build:
       targets:
         TrendScale: all
+        TrendScaleWidget: all
     run:
       config: Debug
     archive:

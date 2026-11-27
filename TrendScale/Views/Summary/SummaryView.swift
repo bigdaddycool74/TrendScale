@@ -130,6 +130,7 @@ struct SummaryView: View {
                 Button {
                     SampleDataSeeder.seedSampleEntries(for: profile, context: modelContext)
                     try? modelContext.save()
+                    WidgetSnapshotSync.publish(for: profile)
                 } label: {
                     Text("Load Sample Data")
                         .font(.caption.weight(.semibold))

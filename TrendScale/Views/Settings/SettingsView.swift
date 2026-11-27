@@ -9,11 +9,13 @@ struct SettingsView: View {
     let lockManager: BiometricLockManager
     let onSwitchProfile: (UserProfile) -> Void
 
+    @State private var healthKit = HealthKitManager.shared
     @State private var showingThemeSheet: Bool = false
     @State private var showingNewProfileAlert: Bool = false
     @State private var newProfileName: String = ""
     @State private var showingClearDataConfirm: Bool = false
     @State private var showingDeleteProfileConfirm: Bool = false
+    @State private var widgetRefreshConfirmation: Bool = false
 
     @State private var goalWeightText: String = ""
     @State private var startWeightOverrideText: String = ""
@@ -23,10 +25,19 @@ struct SettingsView: View {
     private var unit: WeightUnit { activeProfile.weightUnit }
     private var accent: Color { activeProfile.accentTheme.primaryColor }
 
+    private var appVersionString: String {
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.2"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "2"
+        return "Version \(short) (Build \(build))"
+    }
+
     private var themeBinding: Binding<AccentTheme> {
         Binding(
             get: { activeProfile.accentTheme },
-            set: { activeProfile.accentTheme = $0 }
+            set: {
+                activeProfile.accentTheme = $0
+                WidgetSnapshotSync.publish(for: activeProfile)
+            }
         )
     }
 
@@ -36,6 +47,7 @@ struct SettingsView: View {
             set: { newUnit in
                 activeProfile.weightUnit = newUnit
                 syncNumericFields()
+                WidgetSnapshotSync.publish(for: activeProfile)
             }
         )
     }
@@ -43,14 +55,20 @@ struct SettingsView: View {
     private var smoothingBinding: Binding<SmoothingMethod> {
         Binding(
             get: { activeProfile.smoothingMethod },
-            set: { activeProfile.smoothingMethod = $0 }
+            set: {
+                activeProfile.smoothingMethod = $0
+                WidgetSnapshotSync.publish(for: activeProfile)
+            }
         )
     }
 
     private var milestoneModeBinding: Binding<MilestoneMode> {
         Binding(
             get: { activeProfile.milestoneMode },
-            set: { activeProfile.milestoneMode = $0 }
+            set: {
+                activeProfile.milestoneMode = $0
+                WidgetSnapshotSync.publish(for: activeProfile)
+            }
         )
     }
 
@@ -66,6 +84,7 @@ struct SettingsView: View {
             get: { activeProfile.startDate != nil },
             set: { enabled in
                 activeProfile.startDate = enabled ? Calendar.current.startOfDay(for: Date()) : nil
+                WidgetSnapshotSync.publish(for: activeProfile)
             }
         )
     }
@@ -73,7 +92,10 @@ struct SettingsView: View {
     private var startOverDateBinding: Binding<Date> {
         Binding(
             get: { activeProfile.startDate ?? Date() },
-            set: { activeProfile.startDate = $0 }
+            set: {
+                activeProfile.startDate = $0
+                WidgetSnapshotSync.publish(for: activeProfile)
+            }
         )
     }
 
@@ -83,14 +105,15 @@ struct SettingsView: View {
                 AmoledPalette.background.ignoresSafeArea()
 
                 Form {
+                    syncAndIntegrationsSection
                     profilesSection
                     goalsAndBodySection
                     milestonesSection
                     smoothingSection
                     appearanceSection
                     unitsAndPrivacySection
-                    phase2IntegrationsSection
                     dataToolsSection
+                    aboutSection
                 }
                 .scrollContentBackground(.hidden)
                 .tint(accent)
@@ -135,7 +158,157 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Sections
+    // MARK: - Sync & Integrations (HealthKit, CloudKit, WidgetKit)
+
+    private var syncAndIntegrationsSection: some View {
+        Section {
+            // Apple Health (HealthKit) Status Card
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: "heart.fill")
+                        .font(.title3)
+                        .foregroundStyle(.pink)
+                        .frame(width: 32, height: 32)
+                        .background(Color.pink.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Apple Health Sync")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+
+                        if !healthKit.isHealthDataAvailable {
+                            Text("Unavailable on this device")
+                                .font(.caption2)
+                                .foregroundStyle(AmoledPalette.mutedText)
+                        } else if healthKit.isConnected {
+                            if let lastSync = healthKit.lastSyncDate {
+                                Text("Connected • Last synced \(lastSync.formatted(.relative(presentation: .named)))")
+                                    .font(.caption2)
+                                    .foregroundStyle(AmoledPalette.positiveGreen)
+                            } else {
+                                Text("Connected • Two-way sync active")
+                                    .font(.caption2)
+                                    .foregroundStyle(AmoledPalette.positiveGreen)
+                            }
+                        } else {
+                            Text("Full history import + live smart-scale sync")
+                                .font(.caption2)
+                                .foregroundStyle(AmoledPalette.secondaryText)
+                        }
+                    }
+
+                    Spacer()
+
+                    if healthKit.isSyncing {
+                        ProgressView()
+                            .tint(accent)
+                    } else if healthKit.isConnected {
+                        Text("Active")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(AmoledPalette.positiveGreen)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(AmoledPalette.positiveGreen.opacity(0.15), in: Capsule())
+                    }
+                }
+
+                if !healthKit.lastSyncSummary.isEmpty {
+                    Text(healthKit.lastSyncSummary)
+                        .font(.caption2)
+                        .foregroundStyle(AmoledPalette.secondaryText)
+                }
+
+                if let err = healthKit.errorMessage {
+                    Text(err)
+                        .font(.caption2)
+                        .foregroundStyle(AmoledPalette.negativeRed)
+                }
+
+                Button {
+                    Task {
+                        await healthKit.syncNow(for: activeProfile, context: modelContext)
+                        syncNumericFields()
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Text(healthKit.isConnected ? "Sync Apple Health Now" : "Connect & Sync Apple Health Now")
+                            .fontWeight(.semibold)
+                    }
+                    .font(.caption)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+                .disabled(healthKit.isSyncing || !healthKit.isHealthDataAvailable)
+            }
+            .padding(.vertical, 4)
+            .listRowBackground(AmoledPalette.cardSurface)
+
+            // iCloud Sync Status Row
+            HStack(spacing: 12) {
+                Image(systemName: "icloud.fill")
+                    .foregroundStyle(.cyan)
+                    .frame(width: 24)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(TrendScaleApp.isCloudKitActive ? "iCloud Sync: Active" : "iCloud Sync: Local Fallback")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                    Text("iCloud.com.bigdaddycool74.TrendScale")
+                        .font(.caption2)
+                        .foregroundStyle(AmoledPalette.secondaryText)
+                }
+
+                Spacer()
+
+                Circle()
+                    .fill(TrendScaleApp.isCloudKitActive ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber)
+                    .frame(width: 9, height: 9)
+            }
+            .listRowBackground(AmoledPalette.cardSurface)
+
+            // Home & Lock Screen Widgets Row
+            Button {
+                WidgetSnapshotSync.publish(for: activeProfile)
+                widgetRefreshConfirmation = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    widgetRefreshConfirmation = false
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "square.grid.2x2.fill")
+                        .foregroundStyle(accent)
+                        .frame(width: 24)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Home & Lock Screen Widgets")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                        Text(widgetRefreshConfirmation ? "Widget timelines reloaded!" : "App Group: group.com.bigdaddycool74.TrendScale")
+                            .font(.caption2)
+                            .foregroundStyle(widgetRefreshConfirmation ? AmoledPalette.positiveGreen : AmoledPalette.secondaryText)
+                    }
+
+                    Spacer()
+
+                    Text("Refresh")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(accent.opacity(0.14), in: Capsule())
+                }
+            }
+            .listRowBackground(AmoledPalette.cardSurface)
+        } header: {
+            Text("Apple Health, iCloud & Widgets")
+        }
+    }
+
+    // MARK: - Profiles Section
 
     private var profilesSection: some View {
         Section {
@@ -189,6 +362,8 @@ struct SettingsView: View {
             Text("Profiles")
         }
     }
+
+    // MARK: - Goals & Body
 
     private var goalsAndBodySection: some View {
         Section {
@@ -258,6 +433,8 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Milestones
+
     private var milestonesSection: some View {
         Section {
             Picker("Mode", selection: milestoneModeBinding) {
@@ -270,7 +447,10 @@ struct SettingsView: View {
             if activeProfile.milestoneMode == .equalCount {
                 Picker("Milestone Count", selection: Binding(
                     get: { activeProfile.milestoneCount },
-                    set: { activeProfile.milestoneCount = $0 }
+                    set: {
+                        activeProfile.milestoneCount = $0
+                        WidgetSnapshotSync.publish(for: activeProfile)
+                    }
                 )) {
                     ForEach([5, 8, 10, 12, 15, 20], id: \.self) { count in
                         Text("\(count) equal milestones").tag(count)
@@ -280,7 +460,10 @@ struct SettingsView: View {
             } else {
                 Picker("Step Size", selection: Binding(
                     get: { activeProfile.milestoneFixedStepKg },
-                    set: { activeProfile.milestoneFixedStepKg = $0 }
+                    set: {
+                        activeProfile.milestoneFixedStepKg = $0
+                        WidgetSnapshotSync.publish(for: activeProfile)
+                    }
                 )) {
                     Text("1.0 kg (~2.2 lbs)").tag(1.0)
                     Text("2.0 kg (~4.4 lbs)").tag(2.0)
@@ -294,12 +477,15 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Smoothing Math
+
     private var smoothingSection: some View {
         Section {
             ForEach(SmoothingMethod.allCases) { method in
                 let isSelected = activeProfile.smoothingMethod == method
                 Button {
                     activeProfile.smoothingMethod = method
+                    WidgetSnapshotSync.publish(for: activeProfile)
                 } label: {
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -333,6 +519,8 @@ struct SettingsView: View {
             Text("Smoothing Math")
         }
     }
+
+    // MARK: - Appearance & Privacy
 
     private var appearanceSection: some View {
         Section {
@@ -390,39 +578,7 @@ struct SettingsView: View {
         }
     }
 
-    private var phase2IntegrationsSection: some View {
-        Section {
-            integrationRow(title: "Apple HealthKit", subtitle: "Two-way weight sync (apple_health_id ready)", icon: "heart.fill", color: .pink)
-            integrationRow(title: "iCloud CloudKit Sync", subtitle: "Schema CloudKit-ready (optional defaults)", icon: "icloud.fill", color: .cyan)
-            integrationRow(title: "Home & Lock Widgets", subtitle: "WidgetKit snapshot contract ready", icon: "square.grid.2x2.fill", color: accent)
-        } header: {
-            Text("Phase 2 Integrations")
-        }
-    }
-
-    private func integrationRow(title: String, subtitle: String, icon: String, color: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .foregroundStyle(color)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                Text(subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(AmoledPalette.secondaryText)
-            }
-            Spacer()
-            Text("Phase 2")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(AmoledPalette.mutedText)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(AmoledPalette.elevatedSurface, in: Capsule())
-        }
-        .listRowBackground(AmoledPalette.cardSurface)
-    }
+    // MARK: - Data Tools & Dynamic Version
 
     private var dataToolsSection: some View {
         Section {
@@ -430,6 +586,7 @@ struct SettingsView: View {
                 SampleDataSeeder.seedSampleEntries(for: activeProfile, context: modelContext)
                 try? modelContext.save()
                 syncNumericFields()
+                WidgetSnapshotSync.publish(for: activeProfile)
             } label: {
                 Label("Load Sample 110-Day Dataset", systemImage: "sparkles.rectangle.stack")
                     .foregroundStyle(accent)
@@ -444,6 +601,23 @@ struct SettingsView: View {
             .listRowBackground(AmoledPalette.cardSurface)
         } header: {
             Text("Data Management")
+        }
+    }
+
+    private var aboutSection: some View {
+        Section {
+            HStack {
+                Text("TrendScale")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Text(appVersionString)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(AmoledPalette.secondaryText)
+            }
+            .listRowBackground(AmoledPalette.cardSurface)
+        } header: {
+            Text("About")
         }
     }
 
@@ -472,6 +646,7 @@ struct SettingsView: View {
             let kg = displayUnit.toKg(val)
             if kg >= 25 && kg <= 350 {
                 activeProfile.goalWeightKg = kg
+                WidgetSnapshotSync.publish(for: activeProfile)
             }
         }
     }
@@ -480,6 +655,7 @@ struct SettingsView: View {
         let trimmed = startWeightOverrideText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             activeProfile.startWeightKg = nil
+            WidgetSnapshotSync.publish(for: activeProfile)
             return
         }
         let displayUnit: WeightUnit = unit == .st ? .lbs : unit
@@ -487,6 +663,7 @@ struct SettingsView: View {
             let kg = displayUnit.toKg(val)
             if kg >= 25 && kg <= 350 {
                 activeProfile.startWeightKg = kg
+                WidgetSnapshotSync.publish(for: activeProfile)
             }
         }
     }
@@ -526,6 +703,7 @@ struct SettingsView: View {
             modelContext.delete(entry)
         }
         try? modelContext.save()
+        WidgetSnapshotSync.publish(for: activeProfile)
     }
 }
 

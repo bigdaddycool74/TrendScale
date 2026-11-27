@@ -4,6 +4,8 @@ import UIKit
 
 @main
 struct TrendScaleApp: App {
+    static private(set) var isCloudKitActive: Bool = false
+
     let modelContainer: ModelContainer
 
     init() {
@@ -14,17 +16,30 @@ struct TrendScaleApp: App {
             WeightEntry.self
         ])
 
-        // Phase 2 CloudKit note: switch `cloudKitDatabase` to `.private("iCloud.com.bigdaddycool74.TrendScale")`
-        // once iCloud entitlements are configured in Apple Developer Portal.
-        let modelConfiguration = ModelConfiguration(
+        // Phase 2 iCloud Sync: SwiftData + CloudKit automatic private database
+        // backed by iCloud.com.bigdaddycool74.TrendScale in TrendScale.entitlements.
+        let cloudConfig = ModelConfiguration(
             schema: schema,
-            isStoredInMemoryOnly: false
+            isStoredInMemoryOnly: false,
+            cloudKitDatabase: .automatic
         )
 
-        do {
-            self.modelContainer = try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            fatalError("Failed to initialize TrendScale SwiftData container: \(error)")
+        if let cloudContainer = try? ModelContainer(for: schema, configurations: [cloudConfig]) {
+            self.modelContainer = cloudContainer
+            Self.isCloudKitActive = true
+        } else {
+            // Graceful local fallback for unsigned/sideloaded builds without iCloud provisioning
+            let localConfig = ModelConfiguration(
+                schema: schema,
+                isStoredInMemoryOnly: false,
+                cloudKitDatabase: .none
+            )
+            do {
+                self.modelContainer = try ModelContainer(for: schema, configurations: [localConfig])
+                Self.isCloudKitActive = false
+            } catch {
+                fatalError("Failed to initialize TrendScale SwiftData container: \(error)")
+            }
         }
     }
 

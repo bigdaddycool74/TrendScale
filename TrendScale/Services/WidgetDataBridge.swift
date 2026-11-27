@@ -1,0 +1,114 @@
+import Foundation
+import WidgetKit
+
+/// Lightweight JSON payload written to the shared App Group container so
+/// Home Screen and Lock Screen WidgetKit views always reflect the latest trend.
+/// This file is compiled into both `TrendScale` and `TrendScaleWidget`.
+struct WidgetSnapshot: Codable, Equatable {
+    let smoothedWeight: Double
+    let rawWeight: Double
+    let tenDayBest: Double
+    let weeklyRate: Double?
+    let unit: String // "kg" or "lbs"
+    let nextMilestoneWeight: Double?
+    let milestoneProgress: Double // 0.0...1.0
+    let finalGoalWeight: Double
+    let projectedGoalDate: Date?
+    let accentColorHex: String
+    let milestoneIndex: Int?
+    let milestoneTotal: Int?
+    let profileName: String
+    let updatedAt: Date
+
+    var formattedSmoothed: String {
+        String(format: "%.1f", smoothedWeight)
+    }
+
+    var formattedSmoothedWithUnit: String {
+        String(format: "%.1f %@", smoothedWeight, unit)
+    }
+
+    var formattedRawWithUnit: String {
+        String(format: "%.1f %@", rawWeight, unit)
+    }
+
+    var formattedTenDayBest: String {
+        String(format: "%.1f %@", tenDayBest, unit)
+    }
+
+    var formattedNextMilestone: String {
+        guard let next = nextMilestoneWeight else { return "Goal Met" }
+        return String(format: "%.1f %@", next, unit)
+    }
+
+    var formattedFinalGoal: String {
+        String(format: "%.1f %@", finalGoalWeight, unit)
+    }
+
+    var formattedWeeklyRate: String {
+        guard let rate = weeklyRate else { return "— \(unit)/wk" }
+        let sign = rate > 0.005 ? "+" : (rate < -0.005 ? "-" : "")
+        return String(format: "%@%.2f %@/wk", sign, abs(rate), unit)
+    }
+
+    var formattedWeeklyRateShort: String {
+        guard let rate = weeklyRate else { return "—" }
+        let sign = rate > 0.005 ? "+" : (rate < -0.005 ? "-" : "")
+        return String(format: "%@%.1f %@/wk", sign, abs(rate), unit)
+    }
+
+    var isFavorableRate: Bool {
+        guard let rate = weeklyRate else { return true }
+        let isLosingGoal = finalGoalWeight <= smoothedWeight
+        return isLosingGoal ? rate <= 0.02 : rate >= -0.02
+    }
+
+    static let placeholder = WidgetSnapshot(
+        smoothedWeight: 82.4,
+        rawWeight: 82.1,
+        tenDayBest: 81.9,
+        weeklyRate: -0.56,
+        unit: "kg",
+        nextMilestoneWeight: 81.0,
+        milestoneProgress: 0.68,
+        finalGoalWeight: 78.0,
+        projectedGoalDate: Calendar.current.date(byAdding: .day, value: 58, to: Date()),
+        accentColorHex: "#3B82F6",
+        milestoneIndex: 7,
+        milestoneTotal: 10,
+        profileName: "TrendScale",
+        updatedAt: Date()
+    )
+}
+
+/// Shared App Group bridge between the main TrendScale app and TrendScaleWidget extension.
+enum WidgetDataBridge {
+    static let appGroupIdentifier = "group.com.bigdaddycool74.TrendScale"
+    private static let snapshotKey = "trendscale_widget_snapshot_v1"
+
+    static func save(_ snapshot: WidgetSnapshot) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(snapshot) else { return }
+
+        if let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) {
+            sharedDefaults.set(data, forKey: snapshotKey)
+            sharedDefaults.synchronize()
+        } else {
+            // Fallback for local/unsigned debug environments without App Group provisioning
+            UserDefaults.standard.set(data, forKey: snapshotKey)
+        }
+
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    static func load() -> WidgetSnapshot? {
+        let data = UserDefaults(suiteName: appGroupIdentifier)?.data(forKey: snapshotKey)
+            ?? UserDefaults.standard.data(forKey: snapshotKey)
+        guard let data else { return nil }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(WidgetSnapshot.self, from: data)
+    }
+}

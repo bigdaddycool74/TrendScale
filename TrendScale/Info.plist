@@ -24,6 +24,14 @@
 	<true/>
 	<key>NSFaceIDUsageDescription</key>
 	<string>TrendScale uses Face ID to protect your private weight history and analytics.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>TrendScale reads your body weight and height from Apple Health to import weigh-ins from smart scales, calculate BMI, and smooth your moving-average trend.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>TrendScale saves newly logged and edited weigh-ins back to Apple Health so your health record stays up to date.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

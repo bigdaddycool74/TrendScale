@@ -128,8 +128,13 @@ struct LogWeightSheet: View {
 
                         if let existing = editingEntry {
                             Button(role: .destructive) {
+                                let toDelete = existing
+                                Task {
+                                    await HealthKitManager.shared.deleteEntryFromAppleHealth(toDelete)
+                                }
                                 modelContext.delete(existing)
                                 try? modelContext.save()
+                                WidgetSnapshotSync.publish(for: profile)
                                 dismiss()
                             } label: {
                                 Label("Delete Entry", systemImage: "trash")
@@ -279,12 +284,18 @@ struct LogWeightSheet: View {
 
     private func saveEntry() {
         let kg = computedWeightKg
+        let syncedEntry: WeightEntry
+        let previousHealthId: String?
+
         if let existing = editingEntry {
+            previousHealthId = existing.appleHealthId
             existing.weightKg = kg
             existing.date = selectedDate
             existing.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
             existing.updatedAt = Date()
+            syncedEntry = existing
         } else {
+            previousHealthId = nil
             let newEntry = WeightEntry(
                 weightKg: kg,
                 date: selectedDate,
@@ -293,8 +304,18 @@ struct LogWeightSheet: View {
                 profile: profile
             )
             modelContext.insert(newEntry)
+            syncedEntry = newEntry
         }
+
         try? modelContext.save()
+        WidgetSnapshotSync.publish(for: profile)
+
+        let contextRef = modelContext
+        Task {
+            await HealthKitManager.shared.syncEntryToAppleHealth(syncedEntry, previousAppleHealthId: previousHealthId)
+            try? contextRef.save()
+        }
+
         dismiss()
     }
 }

@@ -28,6 +28,20 @@ enum AccentTheme: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    var hexString: String {
+        switch self {
+        case .sapphire: return "#3B82F6"
+        case .emerald:  return "#10B981"
+        case .coral:    return "#FB7185"
+        case .cyan:     return "#06B6D4"
+        case .amber:    return "#F59E0B"
+        case .violet:   return "#8B5CF6"
+        case .teal:     return "#14B8A6"
+        case .orange:   return "#F97316"
+        case .sand:     return "#D6B98C"
+        }
+    }
+
     var primaryColor: Color {
         switch self {
         case .sapphire: return Color(hex: 0x3B82F6)
