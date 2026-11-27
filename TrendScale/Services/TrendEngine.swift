@@ -1,0 +1,751 @@
+import Foundation
+import SwiftUI
+
+// MARK: - Analytics Data Structures
+
+struct TrendPoint: Identifiable, Hashable {
+    let id: UUID
+    let date: Date
+    let rawWeightKg: Double
+    let trendWeightKg: Double
+    let prior30dTrendKg: Double?
+    let note: String
+
+    var deltaKg: Double { rawWeightKg - trendWeightKg }
+}
+
+struct VarianceSegmentPoint: Identifiable {
+    let id: String
+    let seriesId: Int
+    let date: Date
+    let trendKg: Double
+    let baselineKg: Double
+    let isFavorable: Bool
+}
+
+struct WeightMilestone: Identifiable {
+    let index: Int
+    let totalCount: Int
+    let startWeightKg: Double
+    let targetWeightKg: Double
+    let progress: Double
+    let isCompleted: Bool
+    let isCurrent: Bool
+    let completedDate: Date?
+
+    var id: Int { index }
+}
+
+struct BMICategoryInfo: Identifiable {
+    let id: String
+    let name: String
+    let minBMI: Double
+    let maxBMI: Double?
+    let minWeightKg: Double
+    let maxWeightKg: Double?
+    let color: Color
+}
+
+struct BMISummary {
+    let currentBMI: Double
+    let currentCategory: BMICategoryInfo
+    let highestRecordedKg: Double
+    let healthyMinKg: Double
+    let healthyMaxKg: Double
+    let categories: [BMICategoryInfo]
+}
+
+struct PredictionSummary {
+    let effectiveWeeklyRateKg: Double
+    let isMovingTowardGoal: Bool
+    let nextMilestoneETA: Date?
+    let finalGoalETA: Date?
+    let commitmentRequiredWeeklyRateKg: Double?
+    let commitmentWeeksRemaining: Double?
+    let commitmentDeltaVsCurrentKg: Double?
+}
+
+struct TrendSummary {
+    let allPoints: [TrendPoint]
+    let activePoints: [TrendPoint]
+    let currentTrendWeightKg: Double?
+    let latestRawWeightKg: Double?
+    let latestEntryDate: Date?
+    let effectiveStartWeightKg: Double?
+    let tenDayBestKg: Double?
+    let netChangeKg: Double?
+    let rawNetChangeKg: Double?
+    let weeklyRate7dKg: Double?
+    let isWeeklyRate7dTrueWoW: Bool
+    let weeklyRate30dKg: Double?
+    let isLosingGoal: Bool
+    let milestones: [WeightMilestone]
+    let isNewLowRecord: Bool
+    let newlyAchievedMilestone: WeightMilestone?
+    let predictions: PredictionSummary?
+    let bmi: BMISummary?
+
+    var nextMilestone: WeightMilestone? {
+        milestones.first(where: { !$0.isCompleted })
+    }
+
+    var trendLookupByEntryId: [UUID: Double] {
+        var map: [UUID: Double] = [:]
+        map.reserveCapacity(allPoints.count)
+        for pt in allPoints {
+            map[pt.id] = pt.trendWeightKg
+        }
+        return map
+    }
+}
+
+// MARK: - Trend Engine
+
+enum TrendEngine {
+
+    // MARK: Public Entry Point
+
+    static func analyze(profile: UserProfile) -> TrendSummary {
+        let sortedAll = profile.sortedEntriesAscending
+        let method = profile.smoothingMethod
+
+        // Compute trend series across all entries.
+        // If a "Start Over" baseline date is set, entries before startDate are smoothed
+        // independently so historical data doesn't skew the restarted baseline.
+        let allPoints: [TrendPoint]
+        let activePoints: [TrendPoint]
+
+        if let baselineDate = profile.startDate {
+            let before = sortedAll.filter { $0.date < baselineDate }
+            let after = sortedAll.filter { $0.date >= baselineDate }
+            let beforePts = computeTrendSeries(entries: before, method: method)
+            let afterPts = computeTrendSeries(entries: after, method: method)
+            allPoints = attachPrior30dBaseline(to: beforePts + afterPts)
+            activePoints = attachPrior30dBaseline(to: afterPts)
+        } else {
+            let pts = attachPrior30dBaseline(to: computeTrendSeries(entries: sortedAll, method: method))
+            allPoints = pts
+            activePoints = pts
+        }
+
+        guard let latest = activePoints.last ?? allPoints.last else {
+            return TrendSummary(
+                allPoints: allPoints,
+                activePoints: activePoints,
+                currentTrendWeightKg: nil,
+                latestRawWeightKg: nil,
+                latestEntryDate: nil,
+                effectiveStartWeightKg: profile.startWeightKg,
+                tenDayBestKg: nil,
+                netChangeKg: nil,
+                rawNetChangeKg: nil,
+                weeklyRate7dKg: nil,
+                isWeeklyRate7dTrueWoW: false,
+                weeklyRate30dKg: nil,
+                isLosingGoal: (profile.startWeightKg ?? profile.goalWeightKg) >= profile.goalWeightKg,
+                milestones: [],
+                isNewLowRecord: false,
+                newlyAchievedMilestone: nil,
+                predictions: nil,
+                bmi: nil
+            )
+        }
+
+        let workingPoints = activePoints.isEmpty ? allPoints : activePoints
+        let effectiveStartKg = profile.startWeightKg ?? workingPoints.first?.rawWeightKg ?? latest.rawWeightKg
+        let goalKg = profile.goalWeightKg
+        let isLosingGoal = goalKg <= effectiveStartKg
+
+        let currentTrendKg = latest.trendWeightKg
+        let latestRawKg = latest.rawWeightKg
+        let netChangeKg = currentTrendKg - effectiveStartKg
+        let rawNetChangeKg = latestRawKg - effectiveStartKg
+
+        // 10-Day Best (min for weight loss, max for weight gain)
+        let tenDaysAgo = Calendar.current.date(byAdding: .day, value: -10, to: latest.date) ?? latest.date.addingTimeInterval(-10 * 86400)
+        let recent10d = workingPoints.filter { $0.date >= tenDaysAgo }
+        let tenDayBestKg: Double? = isLosingGoal
+            ? recent10d.map(\.rawWeightKg).min()
+            : recent10d.map(\.rawWeightKg).max()
+
+        // True Week-over-Week (7d vs prior 7d) Rate
+        let (rate7d, isTrueWoW) = computeWeeklyRate7d(points: workingPoints)
+
+        // 30-Day Rate (kg/week)
+        let rate30d = computeWeeklyRate30d(points: workingPoints)
+
+        // Milestones
+        let milestones = computeMilestones(
+            startKg: effectiveStartKg,
+            goalKg: goalKg,
+            currentTrendKg: currentTrendKg,
+            points: workingPoints,
+            mode: profile.milestoneMode,
+            count: max(1, profile.milestoneCount),
+            fixedStepKg: max(0.5, profile.milestoneFixedStepKg)
+        )
+
+        // New-Low / New-Best Celebration detection
+        let isNewLowRecord = detectNewBest(points: workingPoints, isLosingGoal: isLosingGoal)
+        let newlyAchievedMilestone = milestones.last(where: { m in
+            guard m.isCompleted, let achievedDate = m.completedDate else { return false }
+            return abs(latest.date.timeIntervalSince(achievedDate)) <= 3 * 86400
+        })
+
+        // Predictions
+        let effectiveRate = rate30d ?? rate7d
+        let predictions = computePredictions(
+            currentTrendKg: currentTrendKg,
+            goalKg: goalKg,
+            nextMilestoneKg: milestones.first(where: { !$0.isCompleted })?.targetWeightKg,
+            weeklyRateKg: effectiveRate,
+            isLosingGoal: isLosingGoal,
+            commitmentTargetDate: profile.commitmentTargetDate,
+            referenceDate: latest.date
+        )
+
+        // BMI
+        let highestRecordedKg = max(
+            allPoints.map(\.rawWeightKg).max() ?? latestRawKg,
+            effectiveStartKg,
+            currentTrendKg
+        )
+        let bmi = computeBMI(
+            currentWeightKg: currentTrendKg,
+            highestRecordedKg: highestRecordedKg,
+            heightCm: profile.heightCm,
+            standard: profile.bmiStandard
+        )
+
+        return TrendSummary(
+            allPoints: allPoints,
+            activePoints: activePoints,
+            currentTrendWeightKg: currentTrendKg,
+            latestRawWeightKg: latestRawKg,
+            latestEntryDate: latest.date,
+            effectiveStartWeightKg: effectiveStartKg,
+            tenDayBestKg: tenDayBestKg,
+            netChangeKg: netChangeKg,
+            rawNetChangeKg: rawNetChangeKg,
+            weeklyRate7dKg: rate7d,
+            isWeeklyRate7dTrueWoW: isTrueWoW,
+            weeklyRate30dKg: rate30d,
+            isLosingGoal: isLosingGoal,
+            milestones: milestones,
+            isNewLowRecord: isNewLowRecord,
+            newlyAchievedMilestone: newlyAchievedMilestone,
+            predictions: predictions,
+            bmi: bmi
+        )
+    }
+
+    // MARK: Smoothing Algorithms
+
+    static func computeTrendSeries(entries: [WeightEntry], method: SmoothingMethod) -> [TrendPoint] {
+        guard !entries.isEmpty else { return [] }
+
+        switch method {
+        case .hybrid:
+            return computeHybridSmoothing(entries: entries)
+        case .doubleExponential:
+            return computeDoubleExponential(entries: entries)
+        case .exponential:
+            return computeExponential(entries: entries)
+        case .sevenDayMA:
+            return computeSevenDayMA(entries: entries)
+        }
+    }
+
+    /// TrendScale Hybrid Smoothing:
+    /// Time-aware damped Holt's linear trend filter with soft outlier damping for single-day water weight spikes.
+    private static func computeHybridSmoothing(entries: [WeightEntry]) -> [TrendPoint] {
+        var result: [TrendPoint] = []
+        result.reserveCapacity(entries.count)
+
+        var level = entries[0].weightKg
+        var slopePerDay = 0.0
+        let tauDays = 4.2
+        let betaBase = 0.12
+        let phi = 0.88 // trend damping factor
+
+        result.append(TrendPoint(
+            id: entries[0].id,
+            date: entries[0].date,
+            rawWeightKg: entries[0].weightKg,
+            trendWeightKg: level,
+            prior30dTrendKg: nil,
+            note: entries[0].note
+        ))
+
+        for i in 1..<entries.count {
+            let entry = entries[i]
+            let prev = entries[i - 1]
+            let dtDays = max(0.05, entry.date.timeIntervalSince(prev.date) / 86400.0)
+
+            let dampedSlope = slopePerDay * pow(phi, min(dtDays, 14.0))
+            let predicted = level + dampedSlope * min(dtDays, 10.0)
+            let residual = entry.weightKg - predicted
+
+            // Soft outlier damping: dampen sudden >1.2kg water-weight spikes smoothly
+            let effectiveResidual: Double
+            let spikeThreshold = 1.2
+            if abs(residual) > spikeThreshold {
+                let excess = abs(residual) - spikeThreshold
+                effectiveResidual = (residual > 0 ? 1.0 : -1.0) * (spikeThreshold + excess * 0.45)
+            } else {
+                effectiveResidual = residual
+            }
+
+            let alpha = min(0.65, max(0.08, 1.0 - exp(-dtDays / tauDays)))
+            let newLevel = predicted + alpha * effectiveResidual
+
+            let instantSlope = (newLevel - level) / max(0.5, dtDays)
+            let beta = min(0.25, betaBase * min(dtDays, 3.0))
+            let newSlope = beta * instantSlope + (1.0 - beta) * dampedSlope
+
+            level = newLevel
+            slopePerDay = max(-0.35, min(0.35, newSlope))
+
+            result.append(TrendPoint(
+                id: entry.id,
+                date: entry.date,
+                rawWeightKg: entry.weightKg,
+                trendWeightKg: level,
+                prior30dTrendKg: nil,
+                note: entry.note
+            ))
+        }
+
+        return result
+    }
+
+    /// Standard Double Exponential Smoothing (Holt's linear method).
+    private static func computeDoubleExponential(entries: [WeightEntry]) -> [TrendPoint] {
+        var result: [TrendPoint] = []
+        result.reserveCapacity(entries.count)
+
+        let alpha = 0.22
+        let beta = 0.08
+        var level = entries[0].weightKg
+        var trend = entries.count > 1 ? (entries[1].weightKg - entries[0].weightKg) * 0.25 : 0.0
+
+        result.append(TrendPoint(
+            id: entries[0].id,
+            date: entries[0].date,
+            rawWeightKg: entries[0].weightKg,
+            trendWeightKg: level,
+            prior30dTrendKg: nil,
+            note: entries[0].note
+        ))
+
+        for i in 1..<entries.count {
+            let y = entries[i].weightKg
+            let prevLevel = level
+            level = alpha * y + (1.0 - alpha) * (prevLevel + trend)
+            trend = beta * (level - prevLevel) + (1.0 - beta) * trend
+
+            result.append(TrendPoint(
+                id: entries[i].id,
+                date: entries[i].date,
+                rawWeightKg: y,
+                trendWeightKg: level,
+                prior30dTrendKg: nil,
+                note: entries[i].note
+            ))
+        }
+
+        return result
+    }
+
+    /// Classic Exponential Moving Average (EMA, alpha = 0.15).
+    private static func computeExponential(entries: [WeightEntry]) -> [TrendPoint] {
+        var result: [TrendPoint] = []
+        result.reserveCapacity(entries.count)
+
+        let alpha = 0.15
+        var smoothed = entries[0].weightKg
+
+        for entry in entries {
+            smoothed = alpha * entry.weightKg + (1.0 - alpha) * smoothed
+            result.append(TrendPoint(
+                id: entry.id,
+                date: entry.date,
+                rawWeightKg: entry.weightKg,
+                trendWeightKg: smoothed,
+                prior30dTrendKg: nil,
+                note: entry.note
+            ))
+        }
+
+        return result
+    }
+
+    /// True 7-Day Rolling Moving Average.
+    private static func computeSevenDayMA(entries: [WeightEntry]) -> [TrendPoint] {
+        var result: [TrendPoint] = []
+        result.reserveCapacity(entries.count)
+
+        let windowSeconds: TimeInterval = 7 * 86400
+        var startIdx = 0
+
+        for i in 0..<entries.count {
+            let current = entries[i]
+            while startIdx < i && current.date.timeIntervalSince(entries[startIdx].date) > windowSeconds {
+                startIdx += 1
+            }
+            var sum = 0.0
+            var count = 0
+            for j in startIdx...i {
+                sum += entries[j].weightKg
+                count += 1
+            }
+            let avg = count > 0 ? sum / Double(count) : current.weightKg
+            result.append(TrendPoint(
+                id: current.id,
+                date: current.date,
+                rawWeightKg: current.weightKg,
+                trendWeightKg: avg,
+                prior30dTrendKg: nil,
+                note: current.note
+            ))
+        }
+
+        return result
+    }
+
+    /// Attach interpolated trend weight from 30 days prior to each point for the Chart variance band.
+    private static func attachPrior30dBaseline(to points: [TrendPoint]) -> [TrendPoint] {
+        guard !points.isEmpty else { return [] }
+        let thirtyDays: TimeInterval = 30 * 86400
+
+        return points.map { pt in
+            let targetDate = pt.date.addingTimeInterval(-thirtyDays)
+            let baseline = interpolatedTrend(at: targetDate, in: points)
+            return TrendPoint(
+                id: pt.id,
+                date: pt.date,
+                rawWeightKg: pt.rawWeightKg,
+                trendWeightKg: pt.trendWeightKg,
+                prior30dTrendKg: baseline,
+                note: pt.note
+            )
+        }
+    }
+
+    private static func interpolatedTrend(at date: Date, in points: [TrendPoint]) -> Double? {
+        guard let first = points.first, date >= first.date else { return nil }
+        if let exact = points.last(where: { $0.date <= date }),
+           let next = points.first(where: { $0.date > date }) {
+            let span = next.date.timeIntervalSince(exact.date)
+            guard span > 0 else { return exact.trendWeightKg }
+            let frac = date.timeIntervalSince(exact.date) / span
+            return exact.trendWeightKg + frac * (next.trendWeightKg - exact.trendWeightKg)
+        }
+        return points.last?.trendWeightKg
+    }
+
+    // MARK: Rates (7d True WoW & 30d)
+
+    /// True week-over-week rate: average of last 7 days vs average of prior 7 days.
+    /// Falls back to trend slope over available recent window when < 14 days of history exists.
+    private static func computeWeeklyRate7d(points: [TrendPoint]) -> (rateKgPerWeek: Double?, isTrueWoW: Bool) {
+        guard let latest = points.last, points.count >= 2 else { return (nil, false) }
+
+        let d7 = latest.date.addingTimeInterval(-7 * 86400)
+        let d14 = latest.date.addingTimeInterval(-14 * 86400)
+
+        let currentWeek = points.filter { $0.date > d7 && $0.date <= latest.date }
+        let priorWeek = points.filter { $0.date > d14 && $0.date <= d7 }
+
+        if !currentWeek.isEmpty && !priorWeek.isEmpty {
+            let currentAvg = currentWeek.map(\.rawWeightKg).reduce(0, +) / Double(currentWeek.count)
+            let priorAvg = priorWeek.map(\.rawWeightKg).reduce(0, +) / Double(priorWeek.count)
+            return (currentAvg - priorAvg, true)
+        }
+
+        // Graceful fallback: trend delta over available recent points scaled to 7 days
+        let reference = points.first(where: { $0.date >= d14 }) ?? points.first!
+        let days = latest.date.timeIntervalSince(reference.date) / 86400.0
+        guard days >= 1.0 else { return (nil, false) }
+        let rate = ((latest.trendWeightKg - reference.trendWeightKg) / days) * 7.0
+        return (rate, false)
+    }
+
+    private static func computeWeeklyRate30d(points: [TrendPoint]) -> Double? {
+        guard let latest = points.last, points.count >= 2 else { return nil }
+        let targetDate = latest.date.addingTimeInterval(-30 * 86400)
+
+        if let prior30d = interpolatedTrend(at: targetDate, in: points) {
+            return ((latest.trendWeightKg - prior30d) / 30.0) * 7.0
+        }
+
+        guard let oldest = points.first else { return nil }
+        let days = latest.date.timeIntervalSince(oldest.date) / 86400.0
+        guard days >= 2.0 else { return nil }
+        return ((latest.trendWeightKg - oldest.trendWeightKg) / days) * 7.0
+    }
+
+    // MARK: Milestones
+
+    private static func computeMilestones(
+        startKg: Double,
+        goalKg: Double,
+        currentTrendKg: Double,
+        points: [TrendPoint],
+        mode: MilestoneMode,
+        count: Int,
+        fixedStepKg: Double
+    ) -> [WeightMilestone] {
+        let totalSpan = abs(startKg - goalKg)
+        guard totalSpan >= 0.1 else { return [] }
+
+        let direction: Double = goalKg < startKg ? -1.0 : 1.0
+        let milestoneTargets: [Double]
+
+        switch mode {
+        case .equalCount:
+            let n = max(1, min(30, count))
+            let step = totalSpan / Double(n)
+            milestoneTargets = (1...n).map { i in
+                i == n ? goalKg : startKg + direction * step * Double(i)
+            }
+        case .fixedStep:
+            let step = max(0.5, fixedStepKg)
+            var targets: [Double] = []
+            var cursor = startKg + direction * step
+            var guardCount = 0
+            while guardCount < 40 {
+                if (direction < 0 && cursor <= goalKg + 0.05) || (direction > 0 && cursor >= goalKg - 0.05) {
+                    targets.append(goalKg)
+                    break
+                }
+                targets.append(cursor)
+                cursor += direction * step
+                guardCount += 1
+            }
+            if targets.isEmpty || abs((targets.last ?? 0) - goalKg) > 0.05 {
+                targets.append(goalKg)
+            }
+            milestoneTargets = targets
+        }
+
+        var milestones: [WeightMilestone] = []
+        var prevTarget = startKg
+        var foundCurrent = false
+
+        for (idx, target) in milestoneTargets.enumerated() {
+            let segSpan = abs(target - prevTarget)
+            let progress: Double
+            if segSpan < 0.001 {
+                progress = 1.0
+            } else if direction < 0 {
+                progress = max(0.0, min(1.0, (prevTarget - currentTrendKg) / segSpan))
+            } else {
+                progress = max(0.0, min(1.0, (currentTrendKg - prevTarget) / segSpan))
+            }
+
+            let isCompleted = progress >= 0.999
+            let isCurrent = !isCompleted && !foundCurrent
+            if isCurrent { foundCurrent = true }
+
+            let completedDate: Date? = points.first(where: { pt in
+                direction < 0 ? pt.trendWeightKg <= target : pt.trendWeightKg >= target
+            })?.date
+
+            milestones.append(WeightMilestone(
+                index: idx + 1,
+                totalCount: milestoneTargets.count,
+                startWeightKg: prevTarget,
+                targetWeightKg: target,
+                progress: progress,
+                isCompleted: isCompleted,
+                isCurrent: isCurrent,
+                completedDate: isCompleted ? completedDate : nil
+            ))
+
+            prevTarget = target
+        }
+
+        return milestones
+    }
+
+    private static func detectNewBest(points: [TrendPoint], isLosingGoal: Bool) -> Bool {
+        guard points.count >= 3, let latest = points.last else { return false }
+        let prior = points.dropLast()
+        if isLosingGoal {
+            let priorMinRaw = prior.map(\.rawWeightKg).min() ?? .infinity
+            let priorMinTrend = prior.map(\.trendWeightKg).min() ?? .infinity
+            return latest.rawWeightKg <= priorMinRaw || latest.trendWeightKg < priorMinTrend - 0.01
+        } else {
+            let priorMaxRaw = prior.map(\.rawWeightKg).max() ?? -.infinity
+            let priorMaxTrend = prior.map(\.trendWeightKg).max() ?? -.infinity
+            return latest.rawWeightKg >= priorMaxRaw || latest.trendWeightKg > priorMaxTrend + 0.01
+        }
+    }
+
+    // MARK: Predictions
+
+    private static func computePredictions(
+        currentTrendKg: Double,
+        goalKg: Double,
+        nextMilestoneKg: Double?,
+        weeklyRateKg: Double?,
+        isLosingGoal: Bool,
+        commitmentTargetDate: Date?,
+        referenceDate: Date
+    ) -> PredictionSummary {
+        let rate = weeklyRateKg ?? 0.0
+        let remainingToGoal = goalKg - currentTrendKg
+        let isMovingTowardGoal = (remainingToGoal < 0 && rate < -0.02) || (remainingToGoal > 0 && rate > 0.02)
+
+        var nextMilestoneETA: Date? = nil
+        var finalGoalETA: Date? = nil
+
+        if isMovingTowardGoal {
+            let dailyRate = rate / 7.0
+            if let nextTarget = nextMilestoneKg {
+                let remMilestone = nextTarget - currentTrendKg
+                let daysToMilestone = remMilestone / dailyRate
+                if daysToMilestone > 0 && daysToMilestone < 3650 {
+                    nextMilestoneETA = referenceDate.addingTimeInterval(daysToMilestone * 86400)
+                }
+            }
+            let daysToGoal = remainingToGoal / dailyRate
+            if daysToGoal > 0 && daysToGoal < 3650 {
+                finalGoalETA = referenceDate.addingTimeInterval(daysToGoal * 86400)
+            }
+        }
+
+        var requiredWeeklyRate: Double? = nil
+        var weeksRemaining: Double? = nil
+        var deltaVsCurrent: Double? = nil
+
+        if let targetDate = commitmentTargetDate {
+            let days = targetDate.timeIntervalSince(Date()) / 86400.0
+            if days >= 1.0 {
+                let weeks = days / 7.0
+                let req = remainingToGoal / weeks
+                requiredWeeklyRate = req
+                weeksRemaining = weeks
+                deltaVsCurrent = req - rate
+            }
+        }
+
+        return PredictionSummary(
+            effectiveWeeklyRateKg: rate,
+            isMovingTowardGoal: isMovingTowardGoal,
+            nextMilestoneETA: nextMilestoneETA,
+            finalGoalETA: finalGoalETA,
+            commitmentRequiredWeeklyRateKg: requiredWeeklyRate,
+            commitmentWeeksRemaining: weeksRemaining,
+            commitmentDeltaVsCurrentKg: deltaVsCurrent
+        )
+    }
+
+    static func projectWeight(
+        from currentTrendKg: Double,
+        weeklyRateKg: Double,
+        targetDate: Date,
+        referenceDate: Date = Date()
+    ) -> Double {
+        let days = max(0, targetDate.timeIntervalSince(referenceDate) / 86400.0)
+        return max(25.0, currentTrendKg + (weeklyRateKg / 7.0) * days)
+    }
+
+    // MARK: BMI (WHO & NHS)
+
+    static func computeBMI(
+        currentWeightKg: Double,
+        highestRecordedKg: Double,
+        heightCm: Double,
+        standard: BMIStandard
+    ) -> BMISummary {
+        let heightM = max(1.0, heightCm / 100.0)
+        let h2 = heightM * heightM
+        let bmi = currentWeightKg / h2
+
+        let categories: [BMICategoryInfo]
+        switch standard {
+        case .who:
+            categories = [
+                BMICategoryInfo(id: "under", name: "Underweight", minBMI: 0, maxBMI: 18.5, minWeightKg: 0, maxWeightKg: 18.5 * h2, color: Color(hex: 0x38BDF8)),
+                BMICategoryInfo(id: "healthy", name: "Healthy", minBMI: 18.5, maxBMI: 25.0, minWeightKg: 18.5 * h2, maxWeightKg: 25.0 * h2, color: Color(hex: 0x22C55E)),
+                BMICategoryInfo(id: "over", name: "Overweight", minBMI: 25.0, maxBMI: 30.0, minWeightKg: 25.0 * h2, maxWeightKg: 30.0 * h2, color: Color(hex: 0xF59E0B)),
+                BMICategoryInfo(id: "obese1", name: "Obese Class I", minBMI: 30.0, maxBMI: 35.0, minWeightKg: 30.0 * h2, maxWeightKg: 35.0 * h2, color: Color(hex: 0xF97316)),
+                BMICategoryInfo(id: "obese2", name: "Obese Class II", minBMI: 35.0, maxBMI: 40.0, minWeightKg: 35.0 * h2, maxWeightKg: 40.0 * h2, color: Color(hex: 0xEF4444)),
+                BMICategoryInfo(id: "obese3", name: "Obese Class III", minBMI: 40.0, maxBMI: nil, minWeightKg: 40.0 * h2, maxWeightKg: nil, color: Color(hex: 0xB91C1C))
+            ]
+        case .nhs:
+            categories = [
+                BMICategoryInfo(id: "under", name: "Underweight", minBMI: 0, maxBMI: 18.5, minWeightKg: 0, maxWeightKg: 18.5 * h2, color: Color(hex: 0x38BDF8)),
+                BMICategoryInfo(id: "healthy", name: "Healthy Weight", minBMI: 18.5, maxBMI: 25.0, minWeightKg: 18.5 * h2, maxWeightKg: 25.0 * h2, color: Color(hex: 0x22C55E)),
+                BMICategoryInfo(id: "over", name: "Overweight", minBMI: 25.0, maxBMI: 30.0, minWeightKg: 25.0 * h2, maxWeightKg: 30.0 * h2, color: Color(hex: 0xF59E0B)),
+                BMICategoryInfo(id: "obese", name: "Obese", minBMI: 30.0, maxBMI: 40.0, minWeightKg: 30.0 * h2, maxWeightKg: 40.0 * h2, color: Color(hex: 0xEF4444)),
+                BMICategoryInfo(id: "sev_obese", name: "Severely Obese", minBMI: 40.0, maxBMI: nil, minWeightKg: 40.0 * h2, maxWeightKg: nil, color: Color(hex: 0xB91C1C))
+            ]
+        }
+
+        let matched = categories.first(where: { cat in
+            if let maxB = cat.maxBMI {
+                return bmi >= cat.minBMI && bmi < maxB
+            }
+            return bmi >= cat.minBMI
+        }) ?? categories.last!
+
+        return BMISummary(
+            currentBMI: bmi,
+            currentCategory: matched,
+            highestRecordedKg: highestRecordedKg,
+            healthyMinKg: 18.5 * h2,
+            healthyMaxKg: 25.0 * h2,
+            categories: categories
+        )
+    }
+
+    // MARK: Chart Variance Band Helper
+
+    /// Splits points into contiguous favorable (green) / unfavorable (red) segments comparing
+    /// current trend weight against the trend weight 30 days prior.
+    static func buildVarianceSegments(points: [TrendPoint], isLosingGoal: Bool) -> [VarianceSegmentPoint] {
+        let eligible = points.compactMap { pt -> (TrendPoint, Double)? in
+            guard let prior = pt.prior30dTrendKg else { return nil }
+            return (pt, prior)
+        }
+        guard !eligible.isEmpty else { return [] }
+
+        var segments: [VarianceSegmentPoint] = []
+        var seriesId = 0
+        var lastFavorable: Bool? = nil
+
+        for (idx, item) in eligible.enumerated() {
+            let (pt, prior) = item
+            let favorable = isLosingGoal ? (pt.trendWeightKg <= prior) : (pt.trendWeightKg >= prior)
+
+            if let prevFav = lastFavorable, prevFav != favorable {
+                // Bridge point at the transition to avoid visual gaps
+                seriesId += 1
+                let prevItem = eligible[idx - 1]
+                segments.append(VarianceSegmentPoint(
+                    id: "\(seriesId)-bridge-\(idx)",
+                    seriesId: seriesId,
+                    date: prevItem.0.date,
+                    trendKg: prevItem.0.trendWeightKg,
+                    baselineKg: prevItem.1,
+                    isFavorable: favorable
+                ))
+            }
+
+            segments.append(VarianceSegmentPoint(
+                id: "\(seriesId)-\(pt.id.uuidString)",
+                seriesId: seriesId,
+                date: pt.date,
+                trendKg: pt.trendWeightKg,
+                baselineKg: prior,
+                isFavorable: favorable
+            ))
+            lastFavorable = favorable
+        }
+
+        return segments
+    }
+}

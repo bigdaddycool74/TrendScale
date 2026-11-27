@@ -1,0 +1,61 @@
+name: Build TrendScale Unsigned IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    name: Build Unsigned Release IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned Release app
+        run: |
+          xcodebuild \
+            -project TrendScale.xcodeproj \
+            -scheme TrendScale \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package clean TrendScale.ipa
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/TrendScale.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: $APP_PATH not found"
+            exit 1
+          fi
+          rm -rf Payload dist
+          mkdir -p Payload dist
+          cp -R "$APP_PATH" Payload/TrendScale.app
+          zip -qry dist/TrendScale.ipa Payload
+          rm -rf Payload
+          ls -lh dist/TrendScale.ipa
+
+      - name: Upload TrendScale.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrendScale-Unsigned-IPA
+          path: dist/TrendScale.ipa
+          if-no-files-found: error

@@ -1,0 +1,16 @@
+# Xcode & Generated Project
+*.xcodeproj/
+*.xcworkspace/
+!*.xcodeproj/project.pbxproj
+xcuserdata/
+DerivedData/
+build/
+dist/
+Payload/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS & OS Junk
+.DS_Store
+Thumbs.db
