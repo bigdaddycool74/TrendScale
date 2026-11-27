@@ -304,6 +304,9 @@ struct LogWeightSheet: View {
                 profile: profile
             )
             modelContext.insert(newEntry)
+            var currentEntries = profile.entries ?? []
+            currentEntries.append(newEntry)
+            profile.entries = currentEntries
             syncedEntry = newEntry
         }
 

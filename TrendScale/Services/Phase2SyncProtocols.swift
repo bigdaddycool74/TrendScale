@@ -122,6 +122,11 @@ enum SampleDataSeeder {
                 profile: profile
             )
             context.insert(entry)
+            if profile.entries == nil {
+                profile.entries = [entry]
+            } else {
+                profile.entries?.append(entry)
+            }
         }
     }
 }

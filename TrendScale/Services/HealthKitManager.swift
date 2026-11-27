@@ -32,6 +32,16 @@ final class HealthKitManager {
         self.lastSyncDate = UserDefaults.standard.object(forKey: HealthKitManager.lastSyncKey) as? Date
     }
 
+    /// Detects if the app binary was re-signed with a different app's Bundle ID (which causes
+    /// Apple Health to attribute TrendScale's writes to that other app's Source name).
+    var signingBundleIdWarning: String? {
+        guard let bid = Bundle.main.bundleIdentifier, !bid.isEmpty else { return nil }
+        if !bid.localizedCaseInsensitiveContains("trendscale") {
+            return "Currently signed as \"\(bid)\". Apple Health labels the Source using the signing Bundle ID—re-sign with com.bigdaddycool74.TrendScale so Health attributes entries to TrendScale."
+        }
+        return nil
+    }
+
     // MARK: - Authorization & Full Historical Import
 
     /// Requests read & write HealthKit authorization for bodyMass and height,
@@ -53,26 +63,33 @@ final class HealthKitManager {
         do {
             try await store.requestAuthorization(toShare: shareTypes, read: readTypes)
             isConnected = true
-            UserDefaults.standard.set(true, forKey: Self.connectedKey)
+            UserDefaults.standard.set(true, forKey: HealthKitManager.connectedKey)
+
+            // Clear any stale anchor so a manual sync always scans full Apple Health history
+            UserDefaults.standard.removeObject(forKey: HealthKitManager.anchorKey)
 
             // 1. Optional height auto-fill for BMI
             let importedHeight = await importLatestHeightIfAvailable(for: profile, store: store)
 
             // 2. Full historical import of all bodyMass samples (sorted ascending, no limit)
-            let (added, skipped) = try await performFullHistoricalImport(for: profile, context: context, store: store)
+            let stats = try await performFullHistoricalImport(for: profile, context: context, store: store)
 
-            // 3. Prime anchor & start live HKObserverQuery
-            await startObservingBodyMass(for: profile, context: context)
+            // 3. Prime fresh anchor & start live HKObserverQuery
+            await startObservingBodyMass(for: profile, context: context, skipAutoFullHeal: true)
 
             let now = Date()
             lastSyncDate = now
-            UserDefaults.standard.set(now, forKey: Self.lastSyncKey)
+            UserDefaults.standard.set(now, forKey: HealthKitManager.lastSyncKey)
 
-            var msg = "Imported \(added) weigh-in(s) (\(skipped) already synced)."
-            if let cm = importedHeight {
-                msg += " Height updated to \(Int(cm.rounded())) cm."
+            if stats.totalFound == 0 {
+                lastSyncSummary = "0 weight samples returned from Apple Health. Check iOS Settings → Health → Data Access & Devices to verify Weight read permission is enabled."
+            } else {
+                var msg = "Found \(stats.totalFound) in Apple Health: +\(stats.added) imported, \(stats.skipped) already synced."
+                if let cm = importedHeight {
+                    msg += " Height: \(Int(cm.rounded())) cm."
+                }
+                lastSyncSummary = msg
             }
-            lastSyncSummary = msg
 
             // Publish fresh widget snapshot after merge
             WidgetSnapshotSync.publish(for: profile)
@@ -98,7 +115,7 @@ final class HealthKitManager {
         for profile: UserProfile,
         context: ModelContext,
         store: HKHealthStore
-    ) async throws -> (added: Int, skipped: Int) {
+    ) async throws -> (totalFound: Int, added: Int, skipped: Int) {
         let bodyMassType = HKQuantityType(.bodyMass)
         let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
 
@@ -119,7 +136,8 @@ final class HealthKitManager {
             store.execute(query)
         }
 
-        return mergeSamples(samples, into: profile, context: context)
+        let (added, skipped) = mergeSamples(samples, into: profile, context: context)
+        return (samples.count, added, skipped)
     }
 
     // MARK: - Optional Height Auto-Fill
@@ -154,8 +172,7 @@ final class HealthKitManager {
 
     // MARK: - Live Two-Way Sync: Write / Edit Sample to Apple Health
 
-    /// Writes a newly logged or edited WeightEntry to Apple Health.
-    /// If the entry previously had an Apple Health UUID owned by TrendScale, attempts to replace it cleanly.
+    /// Writes a newly logged or edited WeightEntry to Apple Health with explicit TrendScale HKDevice metadata.
     func syncEntryToAppleHealth(_ entry: WeightEntry, previousAppleHealthId: String? = nil) async {
         guard HKHealthStore.isHealthDataAvailable(), isConnected, let store = healthStore else {
             return
@@ -166,10 +183,22 @@ final class HealthKitManager {
             return
         }
 
-        // If editing an existing synced entry, best-effort delete prior TrendScale-owned sample
+        // If editing an existing synced entry, best-effort delete prior app-owned sample
         if let oldIdString = previousAppleHealthId, let oldUUID = UUID(uuidString: oldIdString) {
             await deleteOwnedSample(uuid: oldUUID, type: bodyMassType, store: store)
         }
+
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.5"
+        let device = HKDevice(
+            name: "TrendScale",
+            manufacturer: "TrendScale",
+            model: "iOS",
+            hardwareVersion: nil,
+            firmwareVersion: nil,
+            softwareVersion: appVersion,
+            localIdentifier: Bundle.main.bundleIdentifier,
+            udiDeviceIdentifier: nil
+        )
 
         let quantity = HKQuantity(unit: .gramUnit(with: .kilo), doubleValue: entry.weightKg)
         let metadata: [String: Any] = [
@@ -183,6 +212,7 @@ final class HealthKitManager {
             quantity: quantity,
             start: entry.date,
             end: entry.date,
+            device: device,
             metadata: metadata
         )
 
@@ -191,7 +221,6 @@ final class HealthKitManager {
             entry.appleHealthId = sample.uuid.uuidString
             entry.updatedAt = Date()
         } catch {
-            // Non-fatal: keep SwiftData entry intact even if HealthKit write fails
             errorMessage = "Saved locally, but Apple Health write failed: \(error.localizedDescription)"
         }
     }
@@ -227,9 +256,14 @@ final class HealthKitManager {
 
     // MARK: - Live Incoming Sync: HKObserverQuery + HKAnchoredObjectQuery
 
-    /// Starts an HKObserverQuery on bodyMass and runs an immediate anchored pull so smart-scale
-    /// entries written while TrendScale was closed import automatically.
-    func startObservingBodyMass(for profile: UserProfile, context: ModelContext) async {
+    /// Starts an HKObserverQuery on bodyMass and pulls updates.
+    /// If HealthKit is connected but the active profile currently has 0 local entries,
+    /// automatically resets the anchor and runs a full historical import so data never stays missing.
+    func startObservingBodyMass(
+        for profile: UserProfile,
+        context: ModelContext,
+        skipAutoFullHeal: Bool = false
+    ) async {
         guard HKHealthStore.isHealthDataAvailable(), isConnected, let store = healthStore else {
             return
         }
@@ -237,6 +271,19 @@ final class HealthKitManager {
         // Keep main-actor references so the @Sendable HKObserverQuery callback never captures non-Sendable types
         observedProfile = profile
         observedContext = context
+
+        // Auto-heal: if connected to HealthKit yet local profile has 0 entries, reset anchor & re-import full history
+        if !skipAutoFullHeal && (profile.entries ?? []).isEmpty {
+            UserDefaults.standard.removeObject(forKey: HealthKitManager.anchorKey)
+            if let stats = try? await performFullHistoricalImport(for: profile, context: context, store: store),
+               stats.added > 0 {
+                let now = Date()
+                lastSyncDate = now
+                UserDefaults.standard.set(now, forKey: HealthKitManager.lastSyncKey)
+                lastSyncSummary = "Restored \(stats.added) weigh-in(s) from Apple Health."
+                WidgetSnapshotSync.publish(for: profile)
+            }
+        }
 
         // Run an immediate anchored fetch on launch / foreground
         await fetchAnchoredUpdates(for: profile, context: context)
@@ -300,25 +347,31 @@ final class HealthKitManager {
         if added > 0 {
             let now = Date()
             lastSyncDate = now
-            UserDefaults.standard.set(now, forKey: Self.lastSyncKey)
+            UserDefaults.standard.set(now, forKey: HealthKitManager.lastSyncKey)
             lastSyncSummary = "Auto-imported \(added) new weigh-in(s) from Apple Health."
             WidgetSnapshotSync.publish(for: profile)
         }
     }
 
-    // MARK: - Deduplication & Merge
+    // MARK: - Deduplication & Bidirectional SwiftData Relationship Merge
 
     private func mergeSamples(
         _ samples: [HKQuantitySample],
         into profile: UserProfile,
         context: ModelContext
     ) -> (added: Int, skipped: Int) {
-        let existing = profile.entries ?? []
+        // Fetch all persisted WeightEntry rows directly from SwiftData to avoid stale relationship faults
+        let allPersisted = (try? context.fetch(FetchDescriptor<WeightEntry>())) ?? (profile.entries ?? [])
+        let existing = allPersisted.filter { $0.profile?.id == profile.id }
+
         var existingHealthIds = Set(existing.compactMap(\.appleHealthId).filter { !$0.isEmpty })
         var existingRecords: [(entry: WeightEntry, ts: TimeInterval, kg: Double)] = existing.map {
             ($0, $0.date.timeIntervalSince1970, $0.weightKg)
         }
+        var profileEntries = profile.entries ?? []
+        var profileEntryIds = Set(profileEntries.map(\.id))
 
+        let ownBundleId = Bundle.main.bundleIdentifier ?? ""
         var addedCount = 0
         var skippedCount = 0
 
@@ -338,7 +391,6 @@ final class HealthKitManager {
             if let matchIdx = existingRecords.firstIndex(where: {
                 abs($0.ts - sampleTs) <= 60.0 && abs($0.kg - weightKg) <= 0.15
             }) {
-                // Backfill appleHealthId if missing on local entry
                 if existingRecords[matchIdx].entry.appleHealthId == nil {
                     existingRecords[matchIdx].entry.appleHealthId = uuidString
                 }
@@ -347,14 +399,16 @@ final class HealthKitManager {
                 continue
             }
 
-            // 3. Same-minute timestamp match (guard against double weigh-in writebacks)
+            // 3. Same-10s timestamp match (guard against double writebacks)
             if existingRecords.contains(where: { abs($0.ts - sampleTs) <= 10.0 }) {
                 skippedCount += 1
                 continue
             }
 
+            let sourceBundle = sample.sourceRevision.source.bundleIdentifier
             let sourceName = sample.sourceRevision.source.name
-            let note = sourceName.isEmpty || sourceName == "TrendScale" ? "" : "Synced via \(sourceName)"
+            let isOwnApp = (!ownBundleId.isEmpty && sourceBundle == ownBundleId) || sourceName == "TrendScale" || sample.device?.name == "TrendScale"
+            let note = (isOwnApp || sourceName.isEmpty) ? "" : "Synced via \(sourceName)"
 
             let newEntry = WeightEntry(
                 weightKg: weightKg,
@@ -366,12 +420,19 @@ final class HealthKitManager {
             )
             context.insert(newEntry)
 
+            // Maintain BOTH sides of the SwiftData relationship explicitly
+            if !profileEntryIds.contains(newEntry.id) {
+                profileEntries.append(newEntry)
+                profileEntryIds.insert(newEntry.id)
+            }
+
             existingHealthIds.insert(uuidString)
             existingRecords.append((newEntry, sampleTs, weightKg))
             addedCount += 1
         }
 
         if addedCount > 0 {
+            profile.entries = profileEntries
             try? context.save()
         }
 
@@ -382,12 +443,12 @@ final class HealthKitManager {
 
     private func saveAnchor(_ anchor: HKQueryAnchor) {
         if let data = try? NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true) {
-            UserDefaults.standard.set(data, forKey: Self.anchorKey)
+            UserDefaults.standard.set(data, forKey: HealthKitManager.anchorKey)
         }
     }
 
     private func loadAnchor() -> HKQueryAnchor? {
-        guard let data = UserDefaults.standard.data(forKey: Self.anchorKey) else { return nil }
+        guard let data = UserDefaults.standard.data(forKey: HealthKitManager.anchorKey) else { return nil }
         return try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data)
     }
 }

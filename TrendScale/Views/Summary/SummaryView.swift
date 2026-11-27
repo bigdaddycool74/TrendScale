@@ -16,53 +16,51 @@ struct SummaryView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottomTrailing) {
-                AmoledPalette.background.ignoresSafeArea()
-
-                ScrollView {
-                    VStack(spacing: 14) {
-                        if summary.allPoints.isEmpty {
-                            emptyStateCard
-                        }
-
-                        HeroTrendCard(
-                            summary: summary,
-                            unit: unit,
-                            smoothingMethod: profile.smoothingMethod,
-                            accent: accent
-                        )
-
-                        WeeklyRateCard(
-                            summary: summary,
-                            unit: unit,
-                            accent: accent
-                        )
-
-                        MilestonesCard(
-                            summary: summary,
-                            unit: unit,
-                            accent: accent
-                        )
-
-                        PredictionsCard(
-                            profile: profile,
-                            summary: summary,
-                            unit: unit,
-                            accent: accent
-                        )
-
-                        BMICard(
-                            profile: profile,
-                            summary: summary,
-                            unit: unit,
-                            accent: accent
-                        )
+            ScrollView {
+                VStack(spacing: 14) {
+                    if summary.allPoints.isEmpty {
+                        emptyStateCard
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 96)
-                }
 
+                    HeroTrendCard(
+                        summary: summary,
+                        unit: unit,
+                        smoothingMethod: profile.smoothingMethod,
+                        accent: accent
+                    )
+
+                    WeeklyRateCard(
+                        summary: summary,
+                        unit: unit,
+                        accent: accent
+                    )
+
+                    MilestonesCard(
+                        summary: summary,
+                        unit: unit,
+                        accent: accent
+                    )
+
+                    PredictionsCard(
+                        profile: profile,
+                        summary: summary,
+                        unit: unit,
+                        accent: accent
+                    )
+
+                    BMICard(
+                        profile: profile,
+                        summary: summary,
+                        unit: unit,
+                        accent: accent
+                    )
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 96)
+            }
+            .background(AmoledPalette.background.ignoresSafeArea())
+            .overlay(alignment: .bottomTrailing) {
                 // Floating Quick "+ Log Weight" pill button
                 Button(action: onLogWeightTap) {
                     HStack(spacing: 8) {

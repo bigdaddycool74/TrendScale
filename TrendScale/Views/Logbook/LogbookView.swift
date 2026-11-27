@@ -6,6 +6,7 @@ struct LogbookView: View {
     @Environment(\.modelContext) private var modelContext
 
     let profile: UserProfile
+    let entries: [WeightEntry]
     let summary: TrendSummary
     let onLogWeightTap: () -> Void
 
@@ -30,14 +31,14 @@ struct LogbookView: View {
     }
 
     private var groupedByMonth: [MonthGroup] {
-        let entries = profile.sortedEntriesDescending
+        let sortedEntries = entries.sorted { $0.date > $1.date }
         let calendar = Calendar.current
         let formatter = DateFormatter()
         formatter.dateFormat = "MMMM yyyy"
 
         var buckets: [String: (title: String, sortDate: Date, items: [WeightEntry])] = [:]
 
-        for entry in entries {
+        for entry in sortedEntries {
             let comps = calendar.dateComponents([.year, .month], from: entry.date)
             let key = "\(comps.year ?? 0)-\(String(format: "%02d", comps.month ?? 0))"
             if var existing = buckets[key] {
@@ -303,6 +304,7 @@ struct LogbookView: View {
                 let parsed = CSVService.parseCSV(rawText, fallbackUnit: profile.weightUnit)
                 let dedup = CSVService.deduplicate(rows: parsed.rows, existingEntries: profile.entries ?? [])
 
+                var profileEntries = profile.entries ?? []
                 for row in dedup.uniqueRows {
                     let entry = WeightEntry(
                         weightKg: row.weightKg,
@@ -313,7 +315,9 @@ struct LogbookView: View {
                         profile: profile
                     )
                     modelContext.insert(entry)
+                    profileEntries.append(entry)
                 }
+                profile.entries = profileEntries
                 try modelContext.save()
                 WidgetSnapshotSync.publish(for: profile)
 
@@ -337,7 +341,12 @@ struct LogbookView: View {
     container.mainContext.insert(profile)
     SampleDataSeeder.seedSampleEntries(for: profile, context: container.mainContext)
     let summary = TrendEngine.analyze(profile: profile)
-    return LogbookView(profile: profile, summary: summary, onLogWeightTap: {})
+    return LogbookView(
+        profile: profile,
+        entries: profile.sortedEntriesDescending,
+        summary: summary,
+        onLogWeightTap: {}
+    )
         .modelContainer(container)
         .preferredColorScheme(.dark)
 }

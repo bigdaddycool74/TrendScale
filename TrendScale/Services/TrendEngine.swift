@@ -105,8 +105,8 @@ enum TrendEngine {
 
     // MARK: Public Entry Point
 
-    static func analyze(profile: UserProfile) -> TrendSummary {
-        let sortedAll = profile.sortedEntriesAscending
+    static func analyze(profile: UserProfile, explicitEntries: [WeightEntry]? = nil) -> TrendSummary {
+        let sortedAll = (explicitEntries ?? profile.sortedEntriesAscending).sorted { $0.date < $1.date }
         let method = profile.smoothingMethod
 
         // Compute trend series across all entries.

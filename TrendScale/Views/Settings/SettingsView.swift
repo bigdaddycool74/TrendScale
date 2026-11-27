@@ -33,7 +33,8 @@ struct SettingsView: View {
     @State private var importAlertMessage: String = ""
     @State private var showingImportAlert: Bool = false
     @State private var showingClearDataConfirm: Bool = false
-    @State private var widgetRefreshConfirmation: Bool = false
+    @State private var isCloudKitLive: Bool = TrendScaleApp.isCloudKitConfigured
+    @State private var cloudKitDetail: String = "Checking iCloud status..."
 
     @State private var goalWeightText: String = ""
     @State private var startWeightOverrideText: String = ""
@@ -208,6 +209,11 @@ struct SettingsView: View {
                     showingManageProfiles = true
                 }
             }
+            .task {
+                let status = await TrendScaleApp.checkRealCloudKitStatus()
+                isCloudKitLive = status.isActive
+                cloudKitDetail = status.detail
+            }
             .onChange(of: openProfilesManager) { _, shouldOpen in
                 if shouldOpen {
                     openProfilesManager = false
@@ -282,7 +288,7 @@ struct SettingsView: View {
                                 .foregroundStyle(accent)
                         }
 
-                        Text("\((activeProfile.entries ?? []).count) entries • Tap to rename")
+                        Text("\(summary.allPoints.count) \(summary.allPoints.count == 1 ? "entry" : "entries") • Tap to rename")
                             .font(.caption2)
                             .foregroundStyle(AmoledPalette.secondaryText)
                     }
@@ -417,7 +423,7 @@ struct SettingsView: View {
 
     private var syncDataSubtitle: String {
         let hk = healthKit.isConnected ? "HealthKit Connected" : "HealthKit Ready"
-        let icloud = TrendScaleApp.isCloudKitActive ? "iCloud Active" : "Local Sync"
+        let icloud = isCloudKitLive ? "iCloud Active" : "Local Storage"
         return "\(hk) • \(icloud)"
     }
 
@@ -795,6 +801,19 @@ struct SettingsView: View {
                         .foregroundStyle(AmoledPalette.negativeRed)
                 }
 
+                if let bundleWarning = healthKit.signingBundleIdWarning {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(AmoledPalette.warningAmber)
+                        Text(bundleWarning)
+                            .font(.caption2)
+                            .foregroundStyle(AmoledPalette.warningAmber)
+                    }
+                    .padding(8)
+                    .background(AmoledPalette.warningAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+
                 Button {
                     Task {
                         await healthKit.syncNow(for: activeProfile, context: modelContext)
@@ -818,56 +837,26 @@ struct SettingsView: View {
             .padding(11)
             .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            // iCloud Sync Status
+            // Real iCloud Sync Status
             HStack(spacing: 10) {
                 Image(systemName: "icloud.fill")
                     .foregroundStyle(.cyan)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(TrendScaleApp.isCloudKitActive ? "iCloud Sync: Active" : "iCloud Sync: Local Fallback")
+                    Text(isCloudKitLive ? "iCloud Sync: Active" : "Storage: On-Device Only")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.white)
-                    Text("iCloud.com.bigdaddycool74.TrendScale")
+                    Text(cloudKitDetail)
                         .font(.caption2)
                         .foregroundStyle(AmoledPalette.secondaryText)
                 }
                 Spacer()
                 Circle()
-                    .fill(TrendScaleApp.isCloudKitActive ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber)
+                    .fill(isCloudKitLive ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber)
                     .frame(width: 8, height: 8)
             }
             .padding(11)
             .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-            // Widgets Refresh
-            Button {
-                WidgetSnapshotSync.publish(for: activeProfile)
-                widgetRefreshConfirmation = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                    widgetRefreshConfirmation = false
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "square.grid.2x2.fill")
-                        .foregroundStyle(accent)
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Home & Lock Screen Widgets")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white)
-                        Text(widgetRefreshConfirmation ? "Widget timelines reloaded!" : "group.com.bigdaddycool74.TrendScale")
-                            .font(.caption2)
-                            .foregroundStyle(widgetRefreshConfirmation ? AmoledPalette.positiveGreen : AmoledPalette.secondaryText)
-                    }
-                    Spacer()
-                    Text("Refresh")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(accent)
-                }
-                .padding(11)
-                .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
 
             // CSV Export & Import Row
             HStack(spacing: 8) {
@@ -882,7 +871,7 @@ struct SettingsView: View {
                         .padding(.vertical, 10)
                         .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .disabled((activeProfile.entries ?? []).isEmpty)
+                .disabled(summary.allPoints.isEmpty)
 
                 Button {
                     showingImporter = true
@@ -1003,6 +992,7 @@ struct SettingsView: View {
                 let parsed = CSVService.parseCSV(rawText, fallbackUnit: activeProfile.weightUnit)
                 let dedup = CSVService.deduplicate(rows: parsed.rows, existingEntries: activeProfile.entries ?? [])
 
+                var profileEntries = activeProfile.entries ?? []
                 for row in dedup.uniqueRows {
                     let entry = WeightEntry(
                         weightKg: row.weightKg,
@@ -1013,7 +1003,9 @@ struct SettingsView: View {
                         profile: activeProfile
                     )
                     modelContext.insert(entry)
+                    profileEntries.append(entry)
                 }
+                activeProfile.entries = profileEntries
                 try modelContext.save()
                 WidgetSnapshotSync.publish(for: activeProfile)
 

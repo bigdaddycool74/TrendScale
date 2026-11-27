@@ -1,10 +1,11 @@
 import SwiftUI
 import SwiftData
+import CloudKit
 import UIKit
 
 @main
 struct TrendScaleApp: App {
-    static private(set) var isCloudKitActive: Bool = false
+    static private(set) var isCloudKitConfigured: Bool = false
 
     let modelContainer: ModelContainer
 
@@ -16,30 +17,65 @@ struct TrendScaleApp: App {
             WeightEntry.self
         ])
 
-        // Phase 2 iCloud Sync: SwiftData + CloudKit automatic private database
-        // backed by iCloud.com.bigdaddycool74.TrendScale in TrendScale.entitlements.
-        let cloudConfig = ModelConfiguration(
-            schema: schema,
-            isStoredInMemoryOnly: false,
-            cloudKitDatabase: .automatic
-        )
+        // Only enable CloudKit-backed ModelConfiguration when an active iCloud account token exists.
+        // Using a stable store name ("TrendScaleStore") prevents accidental store resets across builds.
+        let hasICloudToken = FileManager.default.ubiquityIdentityToken != nil
 
-        if let cloudContainer = try? ModelContainer(for: schema, configurations: [cloudConfig]) {
-            self.modelContainer = cloudContainer
-            Self.isCloudKitActive = true
-        } else {
-            // Graceful local fallback for unsigned/sideloaded builds without iCloud provisioning
-            let localConfig = ModelConfiguration(
+        if hasICloudToken {
+            let cloudConfig = ModelConfiguration(
+                "TrendScaleStore",
                 schema: schema,
                 isStoredInMemoryOnly: false,
-                cloudKitDatabase: .none
+                cloudKitDatabase: .automatic
             )
-            do {
-                self.modelContainer = try ModelContainer(for: schema, configurations: [localConfig])
-                Self.isCloudKitActive = false
-            } catch {
-                fatalError("Failed to initialize TrendScale SwiftData container: \(error)")
+            if let cloudContainer = try? ModelContainer(for: schema, configurations: [cloudConfig]) {
+                self.modelContainer = cloudContainer
+                Self.isCloudKitConfigured = true
+                return
             }
+        }
+
+        // Reliable local SQLite store fallback when iCloud is unavailable or unprovisioned
+        let localConfig = ModelConfiguration(
+            "TrendScaleStore",
+            schema: schema,
+            isStoredInMemoryOnly: false,
+            cloudKitDatabase: .none
+        )
+        do {
+            self.modelContainer = try ModelContainer(for: schema, configurations: [localConfig])
+            Self.isCloudKitConfigured = false
+        } catch {
+            fatalError("Failed to initialize TrendScale SwiftData container: \(error)")
+        }
+    }
+
+    /// Asynchronously verifies whether the CloudKit container is actually reachable and signed in.
+    static func checkRealCloudKitStatus() async -> (isActive: Bool, detail: String) {
+        guard isCloudKitConfigured else {
+            return (false, "Local device storage (iCloud unavailable)")
+        }
+        guard FileManager.default.ubiquityIdentityToken != nil else {
+            return (false, "Sign in to iCloud in iOS Settings")
+        }
+        do {
+            let status = try await CKContainer(identifier: "iCloud.com.bigdaddycool74.TrendScale").accountStatus()
+            switch status {
+            case .available:
+                return (true, "iCloud.com.bigdaddycool74.TrendScale")
+            case .noAccount:
+                return (false, "No iCloud account signed in")
+            case .restricted:
+                return (false, "iCloud access restricted")
+            case .temporarilyUnavailable:
+                return (false, "iCloud temporarily unavailable")
+            case .couldNotDetermine:
+                return (false, "Local storage (iCloud status undetermined)")
+            @unknown default:
+                return (false, "Local storage active")
+            }
+        } catch {
+            return (false, "Local storage (CloudKit not provisioned)")
         }
     }
 

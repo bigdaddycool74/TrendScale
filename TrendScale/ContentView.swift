@@ -8,6 +8,11 @@ struct ContentView: View {
     @Query(sort: \UserProfile.createdAt, order: .forward)
     private var profiles: [UserProfile]
 
+    /// Direct @Query on WeightEntry ensures SwiftUI always re-renders immediately on every
+    /// insert, edit, delete, HealthKit merge, or CloudKit sync — and enables orphan rescue.
+    @Query(sort: \WeightEntry.date, order: .forward)
+    private var allWeightEntries: [WeightEntry]
+
     @State private var selectedTab: AppTab = .summary
     @State private var showingLogWeightSheet: Bool = false
     @State private var openProfilesManagerTrigger: Bool = false
@@ -22,7 +27,22 @@ struct ContentView: View {
     }
 
     private var activeProfile: UserProfile? {
-        profiles.first(where: \.isActive) ?? profiles.first
+        // Prefer an active profile that actually holds entries if duplicate active profiles exist
+        let activeCandidates = profiles.filter(\.isActive)
+        if let populatedActive = activeCandidates.max(by: { ($0.entries?.count ?? 0) < ($1.entries?.count ?? 0) }) {
+            return populatedActive
+        }
+        return profiles.max(by: { ($0.entries?.count ?? 0) < ($1.entries?.count ?? 0) }) ?? profiles.first
+    }
+
+    /// Resolves entries for the active profile directly from the live `@Query` array so
+    /// relationship faulting delays or CloudKit async merges never hide saved weigh-ins.
+    private func liveEntries(for profile: UserProfile) -> [WeightEntry] {
+        let matched = allWeightEntries.filter { $0.profile?.id == profile.id || (profiles.count == 1 && $0.profile == nil) }
+        if !matched.isEmpty {
+            return matched
+        }
+        return profile.sortedEntriesAscending
     }
 
     var body: some View {
@@ -30,7 +50,8 @@ struct ContentView: View {
             AmoledPalette.background.ignoresSafeArea()
 
             if let profile = activeProfile {
-                let summary = TrendEngine.analyze(profile: profile)
+                let entriesForActive = liveEntries(for: profile)
+                let summary = TrendEngine.analyze(profile: profile, explicitEntries: entriesForActive)
                 let accent = profile.accentTheme.primaryColor
 
                 TabView(selection: $selectedTab) {
@@ -64,6 +85,7 @@ struct ContentView: View {
 
                     LogbookView(
                         profile: profile,
+                        entries: entriesForActive.sorted { $0.date > $1.date },
                         summary: summary,
                         onLogWeightTap: { showingLogWeightSheet = true }
                     )
@@ -108,7 +130,7 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .onAppear {
-            ensureDefaultProfileExists()
+            reconcileProfilesAndEntries()
             if !didCheckInitialLock {
                 didCheckInitialLock = true
                 if let profile = activeProfile {
@@ -122,12 +144,22 @@ struct ContentView: View {
                 }
             }
         }
+        .onChange(of: allWeightEntries.count) { _, _ in
+            reconcileOrphanedEntries()
+            if let profile = activeProfile {
+                WidgetSnapshotSync.publish(for: profile)
+            }
+        }
+        .onChange(of: profiles.count) { _, _ in
+            reconcileProfilesAndEntries()
+        }
         .onChange(of: scenePhase) { _, newPhase in
             guard let profile = activeProfile else { return }
             if newPhase == .background {
                 lockManager.lockIfEnabled(profile.useFaceIDLock)
                 WidgetSnapshotSync.publish(for: profile)
             } else if newPhase == .active {
+                reconcileProfilesAndEntries()
                 WidgetSnapshotSync.publish(for: profile)
                 Task {
                     await HealthKitManager.shared.startObservingBodyMass(for: profile, context: modelContext)
@@ -147,20 +179,80 @@ struct ContentView: View {
         }
     }
 
-    private func ensureDefaultProfileExists() {
-        guard profiles.isEmpty else { return }
-        let defaultProfile = UserProfile(
-            name: "Primary",
-            isActive: true,
-            heightCm: 178.0,
-            goalWeightKg: 78.0,
-            milestoneCount: 10,
-            smoothingMethod: .hybrid,
-            weightUnit: .kg,
-            bmiStandard: .who,
-            accentTheme: .sapphire
-        )
-        modelContext.insert(defaultProfile)
+    /// Prevents CloudKit duplicate empty "Primary" profiles and rescues any orphaned WeightEntry rows.
+    private func reconcileProfilesAndEntries() {
+        if profiles.isEmpty {
+            let defaultProfile = UserProfile(
+                name: "Primary",
+                isActive: true,
+                heightCm: 178.0,
+                goalWeightKg: 78.0,
+                milestoneCount: 10,
+                smoothingMethod: .hybrid,
+                weightUnit: .kg,
+                bmiStandard: .who,
+                accentTheme: .sapphire
+            )
+            modelContext.insert(defaultProfile)
+            try? modelContext.save()
+            return
+        }
+
+        // Remove accidental empty duplicate "Primary" profiles created during CloudKit sync races
+        let primaryProfiles = profiles.filter { $0.name == "Primary" }
+        if primaryProfiles.count > 1 {
+            let keeper = primaryProfiles.max { pA, pB in
+                let countA = allWeightEntries.filter { $0.profile?.id == pA.id }.count
+                let countB = allWeightEntries.filter { $0.profile?.id == pB.id }.count
+                return countA < countB
+            } ?? primaryProfiles[0]
+
+            var didMutate = false
+            for dup in primaryProfiles where dup.id != keeper.id {
+                let dupEntries = allWeightEntries.filter { $0.profile?.id == dup.id }
+                if dupEntries.isEmpty && (dup.entries ?? []).isEmpty {
+                    modelContext.delete(dup)
+                    didMutate = true
+                }
+            }
+            if !keeper.isActive {
+                keeper.isActive = true
+                didMutate = true
+            }
+            if didMutate {
+                try? modelContext.save()
+            }
+        }
+
+        // Ensure exactly one profile is marked active
+        let activeList = profiles.filter(\.isActive)
+        if activeList.count != 1, let chosen = activeProfile {
+            for p in profiles {
+                p.isActive = (p.id == chosen.id)
+            }
+            try? modelContext.save()
+        }
+
+        reconcileOrphanedEntries()
+    }
+
+    /// Re-attaches any WeightEntry whose `profile` relationship became nil during CloudKit sync.
+    private func reconcileOrphanedEntries() {
+        guard let target = activeProfile else { return }
+        let orphans = allWeightEntries.filter { $0.profile == nil }
+        guard !orphans.isEmpty else { return }
+
+        var currentEntries = target.entries ?? []
+        var existingIds = Set(currentEntries.map(\.id))
+
+        for entry in orphans {
+            entry.profile = target
+            if !existingIds.contains(entry.id) {
+                currentEntries.append(entry)
+                existingIds.insert(entry.id)
+            }
+        }
+        target.entries = currentEntries
         try? modelContext.save()
     }
 }
