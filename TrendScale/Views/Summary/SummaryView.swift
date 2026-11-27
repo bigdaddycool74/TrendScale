@@ -5,7 +5,10 @@ struct SummaryView: View {
     @Environment(\.modelContext) private var modelContext
 
     let profile: UserProfile
+    let allProfiles: [UserProfile]
     let summary: TrendSummary
+    let onSwitchProfile: (UserProfile) -> Void
+    let onViewAllProfiles: () -> Void
     let onLogWeightTap: () -> Void
 
     private var unit: WeightUnit { profile.weightUnit }
@@ -77,18 +80,11 @@ struct SummaryView: View {
                 .padding(.trailing, 20)
                 .padding(.bottom, 16)
             }
-            .navigationTitle("TrendScale")
+            .navigationTitle("\(profile.name)'s Summary")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(accent)
-                            .frame(width: 8, height: 8)
-                        Text(profile.name)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(AmoledPalette.secondaryText)
-                    }
+                    profileSwitcherMenu
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
@@ -100,6 +96,78 @@ struct SummaryView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Un-truncated Top-Left Profile Switcher Pill & Menu
+
+    private var profileSwitcherMenu: some View {
+        Menu {
+            ForEach(allProfiles) { item in
+                Button {
+                    onSwitchProfile(item)
+                } label: {
+                    Text(item.name)
+                    Text(profileMenuSubtitle(for: item))
+                    if item.id == profile.id {
+                        Image(systemName: "checkmark")
+                    }
+                }
+            }
+
+            Divider()
+
+            Button {
+                onViewAllProfiles()
+            } label: {
+                Label("View All Profiles...", systemImage: "person.2.fill")
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(accent)
+
+                Text("Profiles")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(AmoledPalette.secondaryText)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(
+                Capsule()
+                    .fill(AmoledPalette.elevatedSurface)
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(accent.opacity(0.38), lineWidth: 1)
+                    )
+            )
+            .fixedSize()
+        }
+    }
+
+    private func profileMenuSubtitle(for item: UserProfile) -> String {
+        let sorted = item.sortedEntriesDescending
+        let count = sorted.count
+        let entryLabel = count == 1 ? "1 weight entry" : "\(count) weight entries"
+
+        guard let latestDate = sorted.first?.date else {
+            return "\(entryLabel) • No logs yet"
+        }
+
+        let updatedText: String
+        if Calendar.current.isDateInToday(latestDate) {
+            updatedText = "Today"
+        } else if Calendar.current.isDateInYesterday(latestDate) {
+            updatedText = "Yesterday"
+        } else {
+            updatedText = latestDate.formatted(.dateTime.month(.abbreviated).day())
+        }
+        return "\(entryLabel) • Updated: \(updatedText)"
     }
 
     private var emptyStateCard: some View {
@@ -154,8 +222,15 @@ struct SummaryView: View {
     container.mainContext.insert(profile)
     SampleDataSeeder.seedSampleEntries(for: profile, context: container.mainContext)
     let summary = TrendEngine.analyze(profile: profile)
-    return SummaryView(profile: profile, summary: summary, onLogWeightTap: {})
-        .modelContainer(container)
-        .preferredColorScheme(.dark)
+    return SummaryView(
+        profile: profile,
+        allProfiles: [profile],
+        summary: summary,
+        onSwitchProfile: { _ in },
+        onViewAllProfiles: {},
+        onLogWeightTap: {}
+    )
+    .modelContainer(container)
+    .preferredColorScheme(.dark)
 }
 #endif

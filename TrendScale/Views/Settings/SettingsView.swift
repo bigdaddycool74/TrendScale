@@ -1,20 +1,38 @@
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
 
     let activeProfile: UserProfile
     let allProfiles: [UserProfile]
+    let summary: TrendSummary
     let lockManager: BiometricLockManager
+    @Binding var openProfilesManager: Bool
     let onSwitchProfile: (UserProfile) -> Void
 
+    enum CollapsibleSection: String, CaseIterable, Identifiable {
+        case profileGoals
+        case milestones
+        case smoothing
+        case appearance
+        case unitsPrivacy
+        case syncData
+
+        var id: String { rawValue }
+    }
+
     @State private var healthKit = HealthKitManager.shared
-    @State private var showingThemeSheet: Bool = false
-    @State private var showingNewProfileAlert: Bool = false
-    @State private var newProfileName: String = ""
+    /// All sections default to collapsed so Settings fits cleanly on a single screen.
+    @State private var expandedSections: Set<CollapsibleSection> = []
+    @State private var editingProfile: UserProfile? = nil
+    @State private var showingManageProfiles: Bool = false
+    @State private var showingImporter: Bool = false
+    @State private var importAlertTitle: String = ""
+    @State private var importAlertMessage: String = ""
+    @State private var showingImportAlert: Bool = false
     @State private var showingClearDataConfirm: Bool = false
-    @State private var showingDeleteProfileConfirm: Bool = false
     @State private var widgetRefreshConfirmation: Bool = false
 
     @State private var goalWeightText: String = ""
@@ -31,14 +49,8 @@ struct SettingsView: View {
         return "Version \(short) (Build \(build))"
     }
 
-    private var themeBinding: Binding<AccentTheme> {
-        Binding(
-            get: { activeProfile.accentTheme },
-            set: {
-                activeProfile.accentTheme = $0
-                WidgetSnapshotSync.publish(for: activeProfile)
-            }
-        )
+    private var exportDocument: WeightCSVDocument {
+        CSVService.generateExportDocument(profile: activeProfile, trendLookup: summary.trendLookupByEntryId)
     }
 
     private var unitBinding: Binding<WeightUnit> {
@@ -47,16 +59,6 @@ struct SettingsView: View {
             set: { newUnit in
                 activeProfile.weightUnit = newUnit
                 syncNumericFields()
-                WidgetSnapshotSync.publish(for: activeProfile)
-            }
-        )
-    }
-
-    private var smoothingBinding: Binding<SmoothingMethod> {
-        Binding(
-            get: { activeProfile.smoothingMethod },
-            set: {
-                activeProfile.smoothingMethod = $0
                 WidgetSnapshotSync.publish(for: activeProfile)
             }
         )
@@ -104,19 +106,95 @@ struct SettingsView: View {
             ZStack {
                 AmoledPalette.background.ignoresSafeArea()
 
-                Form {
-                    syncAndIntegrationsSection
-                    profilesSection
-                    goalsAndBodySection
-                    milestonesSection
-                    smoothingSection
-                    appearanceSection
-                    unitsAndPrivacySection
-                    dataToolsSection
-                    aboutSection
+                ScrollView {
+                    VStack(spacing: 10) {
+                        // Compact Active Profile Banner (inline Rename + Manage Profiles)
+                        activeProfileHeaderCard
+
+                        // 1. Profile & Goals
+                        collapsibleCard(
+                            section: .profileGoals,
+                            icon: "figure.stand",
+                            iconColor: accent,
+                            title: "Profile & Goals",
+                            subtitle: profileGoalsSubtitle
+                        ) {
+                            profileGoalsBody
+                        }
+
+                        // 2. Milestones
+                        collapsibleCard(
+                            section: .milestones,
+                            icon: "flag.checkered.2.crossed",
+                            iconColor: AmoledPalette.warningAmber,
+                            title: "Milestones",
+                            subtitle: milestonesSubtitle
+                        ) {
+                            milestonesBody
+                        }
+
+                        // 3. Smoothing Math
+                        collapsibleCard(
+                            section: .smoothing,
+                            icon: "waveform.path.ecg",
+                            iconColor: Color(hex: 0x06B6D4),
+                            title: "Smoothing Math",
+                            subtitle: activeProfile.smoothingMethod.displayName
+                        ) {
+                            smoothingBody
+                        }
+
+                        // 4. Appearance
+                        collapsibleCard(
+                            section: .appearance,
+                            icon: "paintpalette.fill",
+                            iconColor: accent,
+                            title: "Appearance",
+                            subtitle: "AMOLED • \(activeProfile.accentTheme.displayName)"
+                        ) {
+                            appearanceBody
+                        }
+
+                        // 5. Units & Privacy
+                        collapsibleCard(
+                            section: .unitsPrivacy,
+                            icon: "lock.shield.fill",
+                            iconColor: AmoledPalette.positiveGreen,
+                            title: "Units & Privacy",
+                            subtitle: unitsPrivacySubtitle
+                        ) {
+                            unitsPrivacyBody
+                        }
+
+                        // 6. Sync & Data
+                        collapsibleCard(
+                            section: .syncData,
+                            icon: "arrow.triangle.2.circlepath.icloud.fill",
+                            iconColor: .pink,
+                            title: "Sync & Data",
+                            subtitle: syncDataSubtitle
+                        ) {
+                            syncDataBody
+                        }
+
+                        // Dynamic Version Footer
+                        HStack {
+                            Text("TrendScale")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(AmoledPalette.mutedText)
+                            Text("•")
+                                .font(.caption2)
+                                .foregroundStyle(AmoledPalette.mutedText)
+                            Text(appVersionString)
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(AmoledPalette.secondaryText)
+                        }
+                        .padding(.top, 8)
+                        .padding(.bottom, 24)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
                 }
-                .scrollContentBackground(.hidden)
-                .tint(accent)
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.large)
@@ -125,19 +203,41 @@ struct SettingsView: View {
                     didSyncFields = true
                     syncNumericFields()
                 }
+                if openProfilesManager {
+                    openProfilesManager = false
+                    showingManageProfiles = true
+                }
+            }
+            .onChange(of: openProfilesManager) { _, shouldOpen in
+                if shouldOpen {
+                    openProfilesManager = false
+                    showingManageProfiles = true
+                }
             }
             .onChange(of: activeProfile.id) { _, _ in
                 syncNumericFields()
             }
-            .sheet(isPresented: $showingThemeSheet) {
-                ThemePickerSheet(selectedTheme: themeBinding)
+            .sheet(item: $editingProfile) { target in
+                EditProfileSheet(profile: target)
             }
-            .alert("New Profile", isPresented: $showingNewProfileAlert) {
-                TextField("Profile name (e.g. Bulk, Cut, Partner)", text: $newProfileName)
-                Button("Create") { createNewProfile() }
-                Button("Cancel", role: .cancel) { newProfileName = "" }
+            .sheet(isPresented: $showingManageProfiles) {
+                ManageProfilesSheet(
+                    activeProfile: activeProfile,
+                    allProfiles: allProfiles,
+                    onSwitchProfile: onSwitchProfile
+                )
+            }
+            .fileImporter(
+                isPresented: $showingImporter,
+                allowedContentTypes: [.commaSeparatedText, .plainText],
+                allowsMultipleSelection: false
+            ) { result in
+                handleCSVImport(result: result)
+            }
+            .alert(importAlertTitle, isPresented: $showingImportAlert) {
+                Button("OK", role: .cancel) {}
             } message: {
-                Text("Each profile tracks its own weigh-ins, milestones, goals, units, and accent theme.")
+                Text(importAlertMessage)
             }
             .confirmationDialog("Clear All Entries?", isPresented: $showingClearDataConfirm, titleVisibility: .visible) {
                 Button("Delete All Weigh-Ins for \(activeProfile.name)", role: .destructive) {
@@ -145,31 +245,503 @@ struct SettingsView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently deletes all weigh-in records for the active profile.")
-            }
-            .confirmationDialog("Delete Profile?", isPresented: $showingDeleteProfileConfirm, titleVisibility: .visible) {
-                Button("Delete \(activeProfile.name)", role: .destructive) {
-                    deleteActiveProfile()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This permanently removes this profile and all its weigh-ins.")
+                Text("This permanently deletes all weigh-in records for \(activeProfile.name).")
             }
         }
     }
 
-    // MARK: - Sync & Integrations (HealthKit, CloudKit, WidgetKit)
+    // MARK: - Active Profile Header Card (Rename + Switch/Manage)
 
-    private var syncAndIntegrationsSection: some View {
-        Section {
-            // Apple Health (HealthKit) Status Card
-            VStack(alignment: .leading, spacing: 10) {
+    private var activeProfileHeaderCard: some View {
+        HStack(spacing: 12) {
+            Button {
+                editingProfile = activeProfile
+            } label: {
                 HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(accent.opacity(0.18))
+                            .frame(width: 44, height: 44)
+                        Circle()
+                            .strokeBorder(accent.opacity(0.65), lineWidth: 1.5)
+                            .frame(width: 44, height: 44)
+                        Text(activeProfile.name.first.map { String($0).uppercased() } ?? "P")
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(accent)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(activeProfile.name)
+                                .font(.headline.weight(.bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+
+                            Image(systemName: "pencil")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(accent)
+                        }
+
+                        Text("\((activeProfile.entries ?? []).count) entries • Tap to rename")
+                            .font(.caption2)
+                            .foregroundStyle(AmoledPalette.secondaryText)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button {
+                showingManageProfiles = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "person.2.fill")
+                        .font(.caption2)
+                    Text(allProfiles.count > 1 ? "Profiles (\(allProfiles.count))" : "Profiles")
+                        .font(.caption.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(accent.opacity(0.14), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(AmoledPalette.cardSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(accent.opacity(0.32), lineWidth: 1)
+                )
+        )
+    }
+
+    // MARK: - Collapsible Card Container
+
+    private func collapsibleCard<Content: View>(
+        section: CollapsibleSection,
+        icon: String,
+        iconColor: Color,
+        title: String,
+        subtitle: String,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        let isExpanded = expandedSections.contains(section)
+
+        return VStack(spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    if isExpanded {
+                        expandedSections.remove(section)
+                    } else {
+                        expandedSections.insert(section)
+                    }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(iconColor)
+                        .frame(width: 34, height: 34)
+                        .background(iconColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                        Text(subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(AmoledPalette.secondaryText)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(isExpanded ? accent : AmoledPalette.mutedText)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                Divider()
+                    .overlay(AmoledPalette.hairline)
+                    .padding(.horizontal, 14)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    content()
+                }
+                .padding(14)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(AmoledPalette.cardSurface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(isExpanded ? accent.opacity(0.35) : AmoledPalette.hairline, lineWidth: 1)
+                )
+        )
+    }
+
+    // MARK: - Section Subtitles
+
+    private var profileGoalsSubtitle: String {
+        let h = "\(Int(activeProfile.heightCm.rounded())) cm"
+        let g = "Goal \(unit.format(activeProfile.goalWeightKg))"
+        return "\(h) • \(g)"
+    }
+
+    private var milestonesSubtitle: String {
+        if activeProfile.milestoneMode == .equalCount {
+            return "Equal Milestones • \(activeProfile.milestoneCount)"
+        } else {
+            return "Fixed Steps • \(unit.format(activeProfile.milestoneFixedStepKg, includeUnit: true, decimals: 1))"
+        }
+    }
+
+    private var unitsPrivacySubtitle: String {
+        let lockLabel = "\(lockManager.biometryDisplayName) \(activeProfile.useFaceIDLock ? "On" : "Off")"
+        return "\(unit.symbol) • \(lockLabel)"
+    }
+
+    private var syncDataSubtitle: String {
+        let hk = healthKit.isConnected ? "HealthKit Connected" : "HealthKit Ready"
+        let icloud = TrendScaleApp.isCloudKitActive ? "iCloud Active" : "Local Sync"
+        return "\(hk) • \(icloud)"
+    }
+
+    // MARK: - 1. Profile & Goals Body
+
+    private var profileGoalsBody: some View {
+        VStack(spacing: 10) {
+            numericFieldRow(title: "Height", text: $heightCmText, unitLabel: "cm", placeholder: "175") {
+                commitHeight()
+            }
+
+            numericFieldRow(
+                title: "Final Goal Weight",
+                text: $goalWeightText,
+                unitLabel: unit == .st ? "lbs" : unit.symbol,
+                placeholder: "75.0"
+            ) {
+                commitGoalWeight()
+            }
+
+            numericFieldRow(
+                title: "Start Weight Override",
+                subtitle: "Blank uses first entry",
+                text: $startWeightOverrideText,
+                unitLabel: unit == .st ? "lbs" : unit.symbol,
+                placeholder: "Auto"
+            ) {
+                commitStartWeightOverride()
+            }
+
+            Toggle(isOn: startOverEnabledBinding) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Start Over Baseline Date")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                    Text("Resets milestones & trend baseline without deleting logs")
+                        .font(.caption2)
+                        .foregroundStyle(AmoledPalette.mutedText)
+                }
+            }
+            .tint(accent)
+            .padding(11)
+            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            if activeProfile.startDate != nil {
+                HStack {
+                    Text("Baseline Date")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    DatePicker(
+                        "Baseline Date",
+                        selection: startOverDateBinding,
+                        in: ...Date(),
+                        displayedComponents: .date
+                    )
+                    .labelsHidden()
+                    .tint(accent)
+                }
+                .padding(11)
+                .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+    }
+
+    private func numericFieldRow(
+        title: String,
+        subtitle: String? = nil,
+        text: Binding<String>,
+        unitLabel: String,
+        placeholder: String,
+        onCommit: @escaping () -> Void
+    ) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(AmoledPalette.mutedText)
+                }
+            }
+            Spacer()
+            TextField(placeholder, text: text)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(width: 82)
+                .background(AmoledPalette.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .onSubmit { onCommit() }
+                .onChange(of: text.wrappedValue) { _, _ in onCommit() }
+
+            Text(unitLabel)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AmoledPalette.secondaryText)
+                .frame(width: 28, alignment: .leading)
+        }
+        .padding(11)
+        .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    // MARK: - 2. Milestones Body
+
+    private var milestonesBody: some View {
+        VStack(spacing: 10) {
+            Picker("Mode", selection: milestoneModeBinding) {
+                ForEach(MilestoneMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if activeProfile.milestoneMode == .equalCount {
+                HStack {
+                    Text("Milestone Count")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Picker("Count", selection: Binding(
+                        get: { activeProfile.milestoneCount },
+                        set: {
+                            activeProfile.milestoneCount = $0
+                            WidgetSnapshotSync.publish(for: activeProfile)
+                        }
+                    )) {
+                        ForEach([5, 8, 10, 12, 15, 20], id: \.self) { count in
+                            Text("\(count) milestones").tag(count)
+                        }
+                    }
+                    .tint(accent)
+                }
+                .padding(11)
+                .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } else {
+                HStack {
+                    Text("Step Increment")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Picker("Step Size", selection: Binding(
+                        get: { activeProfile.milestoneFixedStepKg },
+                        set: {
+                            activeProfile.milestoneFixedStepKg = $0
+                            WidgetSnapshotSync.publish(for: activeProfile)
+                        }
+                    )) {
+                        Text("1.0 kg (~2.2 lbs)").tag(1.0)
+                        Text("2.0 kg (~4.4 lbs)").tag(2.0)
+                        Text("2.27 kg (5.0 lbs)").tag(2.26796)
+                        Text("5.0 kg (~11 lbs)").tag(5.0)
+                    }
+                    .tint(accent)
+                }
+                .padding(11)
+                .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+    }
+
+    // MARK: - 3. Smoothing Math Body
+
+    private var smoothingBody: some View {
+        VStack(spacing: 8) {
+            ForEach(SmoothingMethod.allCases) { method in
+                let isSelected = activeProfile.smoothingMethod == method
+                Button {
+                    activeProfile.smoothingMethod = method
+                    WidgetSnapshotSync.publish(for: activeProfile)
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(isSelected ? accent : AmoledPalette.mutedText)
+                            .padding(.top, 2)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(method.displayName)
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.white)
+                                if method == .hybrid {
+                                    Text("DEFAULT")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .foregroundStyle(.black)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 2)
+                                        .background(accent, in: Capsule())
+                                }
+                            }
+                            Text(method.description)
+                                .font(.caption2)
+                                .foregroundStyle(AmoledPalette.secondaryText)
+                                .multilineTextAlignment(.leading)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(AmoledPalette.elevatedSurface)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(isSelected ? accent.opacity(0.45) : Color.clear, lineWidth: 1)
+                            )
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - 4. Appearance Body (Inline 3x3 Donut Swatch Grid)
+
+    private var appearanceBody: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Label("Surface", systemImage: "moon.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Text("AMOLED True Black (#000000)")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(AmoledPalette.secondaryText)
+            }
+            .padding(10)
+            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 12),
+                    GridItem(.flexible(), spacing: 12),
+                    GridItem(.flexible(), spacing: 12)
+                ],
+                spacing: 14
+            ) {
+                ForEach(AccentTheme.allCases) { theme in
+                    let isSelected = activeProfile.accentTheme == theme
+                    Button {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) {
+                            activeProfile.accentTheme = theme
+                            WidgetSnapshotSync.publish(for: activeProfile)
+                        }
+                    } label: {
+                        VStack(spacing: 6) {
+                            ZStack {
+                                Circle()
+                                    .strokeBorder(isSelected ? Color.white : Color.clear, lineWidth: 2)
+                                    .frame(width: 54, height: 54)
+                                Circle()
+                                    .strokeBorder(
+                                        AngularGradient(
+                                            colors: [theme.primaryColor, theme.secondaryColor, theme.primaryColor],
+                                            center: .center
+                                        ),
+                                        lineWidth: 10
+                                    )
+                                    .frame(width: 44, height: 44)
+                                Circle()
+                                    .fill(AmoledPalette.background)
+                                    .frame(width: 24, height: 24)
+                                if isSelected {
+                                    Image(systemName: "checkmark")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(theme.primaryColor)
+                                }
+                            }
+                            Text(theme.displayName)
+                                .font(.caption2.weight(isSelected ? .bold : .medium))
+                                .foregroundStyle(isSelected ? .white : AmoledPalette.secondaryText)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 8)
+            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+
+    // MARK: - 5. Units & Privacy Body
+
+    private var unitsPrivacyBody: some View {
+        VStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Weight Units")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AmoledPalette.secondaryText)
+
+                Picker("Weight Units", selection: unitBinding) {
+                    ForEach(WeightUnit.allCases) { u in
+                        Text(u.symbol).tag(u)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            .padding(11)
+            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            Toggle(isOn: faceIDBinding) {
+                Label("\(lockManager.biometryDisplayName) / Passcode Lock", systemImage: lockManager.biometryIconName)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.white)
+            }
+            .tint(accent)
+            .padding(11)
+            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    // MARK: - 6. Sync & Data Body (HealthKit, iCloud, Widgets, CSV, Sample/Clear)
+
+    private var syncDataBody: some View {
+        VStack(spacing: 10) {
+            // Apple HealthKit Card
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
                     Image(systemName: "heart.fill")
-                        .font(.title3)
                         .foregroundStyle(.pink)
-                        .frame(width: 32, height: 32)
-                        .background(Color.pink.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(width: 28, height: 28)
+                        .background(Color.pink.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Apple Health Sync")
@@ -182,7 +754,7 @@ struct SettingsView: View {
                                 .foregroundStyle(AmoledPalette.mutedText)
                         } else if healthKit.isConnected {
                             if let lastSync = healthKit.lastSyncDate {
-                                Text("Connected • Last synced \(lastSync.formatted(.relative(presentation: .named)))")
+                                Text("Connected • \(lastSync.formatted(.relative(presentation: .named)))")
                                     .font(.caption2)
                                     .foregroundStyle(AmoledPalette.positiveGreen)
                             } else {
@@ -200,13 +772,12 @@ struct SettingsView: View {
                     Spacer()
 
                     if healthKit.isSyncing {
-                        ProgressView()
-                            .tint(accent)
+                        ProgressView().tint(accent)
                     } else if healthKit.isConnected {
                         Text("Active")
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(AmoledPalette.positiveGreen)
-                            .padding(.horizontal, 8)
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                             .background(AmoledPalette.positiveGreen.opacity(0.15), in: Capsule())
                     }
@@ -237,40 +808,38 @@ struct SettingsView: View {
                     }
                     .font(.caption)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 9)
                     .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .foregroundStyle(accent)
                 }
                 .buttonStyle(.plain)
                 .disabled(healthKit.isSyncing || !healthKit.isHealthDataAvailable)
             }
-            .padding(.vertical, 4)
-            .listRowBackground(AmoledPalette.cardSurface)
+            .padding(11)
+            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            // iCloud Sync Status Row
-            HStack(spacing: 12) {
+            // iCloud Sync Status
+            HStack(spacing: 10) {
                 Image(systemName: "icloud.fill")
                     .foregroundStyle(.cyan)
                     .frame(width: 24)
-
                 VStack(alignment: .leading, spacing: 2) {
                     Text(TrendScaleApp.isCloudKitActive ? "iCloud Sync: Active" : "iCloud Sync: Local Fallback")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.caption.weight(.bold))
                         .foregroundStyle(.white)
                     Text("iCloud.com.bigdaddycool74.TrendScale")
                         .font(.caption2)
                         .foregroundStyle(AmoledPalette.secondaryText)
                 }
-
                 Spacer()
-
                 Circle()
                     .fill(TrendScaleApp.isCloudKitActive ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber)
-                    .frame(width: 9, height: 9)
+                    .frame(width: 8, height: 8)
             }
-            .listRowBackground(AmoledPalette.cardSurface)
+            .padding(11)
+            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            // Home & Lock Screen Widgets Row
+            // Widgets Refresh
             Button {
                 WidgetSnapshotSync.publish(for: activeProfile)
                 widgetRefreshConfirmation = true
@@ -278,350 +847,89 @@ struct SettingsView: View {
                     widgetRefreshConfirmation = false
                 }
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     Image(systemName: "square.grid.2x2.fill")
                         .foregroundStyle(accent)
                         .frame(width: 24)
-
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Home & Lock Screen Widgets")
-                            .font(.subheadline.weight(.semibold))
+                            .font(.caption.weight(.bold))
                             .foregroundStyle(.white)
-                        Text(widgetRefreshConfirmation ? "Widget timelines reloaded!" : "App Group: group.com.bigdaddycool74.TrendScale")
+                        Text(widgetRefreshConfirmation ? "Widget timelines reloaded!" : "group.com.bigdaddycool74.TrendScale")
                             .font(.caption2)
                             .foregroundStyle(widgetRefreshConfirmation ? AmoledPalette.positiveGreen : AmoledPalette.secondaryText)
                     }
-
                     Spacer()
-
                     Text("Refresh")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(accent.opacity(0.14), in: Capsule())
                 }
+                .padding(11)
+                .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            .listRowBackground(AmoledPalette.cardSurface)
-        } header: {
-            Text("Apple Health, iCloud & Widgets")
-        }
-    }
+            .buttonStyle(.plain)
 
-    // MARK: - Profiles Section
+            // CSV Export & Import Row
+            HStack(spacing: 8) {
+                ShareLink(
+                    item: exportDocument,
+                    preview: SharePreview(exportDocument.filename, image: Image(systemName: "doc.text"))
+                ) {
+                    Label("Export CSV", systemImage: "square.and.arrow.up")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .disabled((activeProfile.entries ?? []).isEmpty)
 
-    private var profilesSection: some View {
-        Section {
-            ForEach(allProfiles) { profile in
                 Button {
-                    onSwitchProfile(profile)
+                    showingImporter = true
                 } label: {
-                    HStack(spacing: 12) {
-                        Circle()
-                            .fill(profile.accentTheme.primaryColor)
-                            .frame(width: 12, height: 12)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(profile.name)
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.white)
-                            Text("\((profile.entries ?? []).count) entries • Goal \(profile.weightUnit.format(profile.goalWeightKg))")
-                                .font(.caption2)
-                                .foregroundStyle(AmoledPalette.secondaryText)
-                        }
-
-                        Spacer()
-
-                        if profile.id == activeProfile.id {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(accent)
-                        }
-                    }
+                    Label("Import CSV", systemImage: "square.and.arrow.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .listRowBackground(AmoledPalette.cardSurface)
+                .buttonStyle(.plain)
             }
 
-            Button {
-                newProfileName = ""
-                showingNewProfileAlert = true
-            } label: {
-                Label("Add Profile", systemImage: "person.badge.plus")
-                    .foregroundStyle(accent)
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-
-            if allProfiles.count > 1 {
-                Button(role: .destructive) {
-                    showingDeleteProfileConfirm = true
-                } label: {
-                    Label("Delete Active Profile", systemImage: "person.crop.circle.badge.minus")
-                }
-                .listRowBackground(AmoledPalette.cardSurface)
-            }
-        } header: {
-            Text("Profiles")
-        }
-    }
-
-    // MARK: - Goals & Body
-
-    private var goalsAndBodySection: some View {
-        Section {
-            HStack {
-                Text("Height (cm)")
-                Spacer()
-                TextField("175", text: $heightCmText)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 90)
-                    .onSubmit { commitHeight() }
-                    .onChange(of: heightCmText) { _, _ in commitHeight() }
-                Text("cm")
-                    .foregroundStyle(AmoledPalette.secondaryText)
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-
-            HStack {
-                Text("Final Goal Weight")
-                Spacer()
-                TextField("75.0", text: $goalWeightText)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 90)
-                    .onSubmit { commitGoalWeight() }
-                    .onChange(of: goalWeightText) { _, _ in commitGoalWeight() }
-                Text(unit == .st ? "lbs" : unit.symbol)
-                    .foregroundStyle(AmoledPalette.secondaryText)
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Start Weight Override")
-                    Text("Leave blank to use first entry")
-                        .font(.caption2)
-                        .foregroundStyle(AmoledPalette.mutedText)
-                }
-                Spacer()
-                TextField("Auto", text: $startWeightOverrideText)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 90)
-                    .onSubmit { commitStartWeightOverride() }
-                    .onChange(of: startWeightOverrideText) { _, _ in commitStartWeightOverride() }
-                Text(unit == .st ? "lbs" : unit.symbol)
-                    .foregroundStyle(AmoledPalette.secondaryText)
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-
-            Toggle("Start Over Baseline Date", isOn: startOverEnabledBinding)
-                .listRowBackground(AmoledPalette.cardSurface)
-
-            if activeProfile.startDate != nil {
-                DatePicker(
-                    "Baseline Date",
-                    selection: startOverDateBinding,
-                    in: ...Date(),
-                    displayedComponents: .date
-                )
-                .listRowBackground(AmoledPalette.cardSurface)
-            }
-        } header: {
-            Text("Profile & Goals")
-        } footer: {
-            Text("Setting a \"Start Over\" date resets your trend baseline and milestones from that day forward without deleting historical logs.")
-        }
-    }
-
-    // MARK: - Milestones
-
-    private var milestonesSection: some View {
-        Section {
-            Picker("Mode", selection: milestoneModeBinding) {
-                ForEach(MilestoneMode.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
-                }
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-
-            if activeProfile.milestoneMode == .equalCount {
-                Picker("Milestone Count", selection: Binding(
-                    get: { activeProfile.milestoneCount },
-                    set: {
-                        activeProfile.milestoneCount = $0
-                        WidgetSnapshotSync.publish(for: activeProfile)
-                    }
-                )) {
-                    ForEach([5, 8, 10, 12, 15, 20], id: \.self) { count in
-                        Text("\(count) equal milestones").tag(count)
-                    }
-                }
-                .listRowBackground(AmoledPalette.cardSurface)
-            } else {
-                Picker("Step Size", selection: Binding(
-                    get: { activeProfile.milestoneFixedStepKg },
-                    set: {
-                        activeProfile.milestoneFixedStepKg = $0
-                        WidgetSnapshotSync.publish(for: activeProfile)
-                    }
-                )) {
-                    Text("1.0 kg (~2.2 lbs)").tag(1.0)
-                    Text("2.0 kg (~4.4 lbs)").tag(2.0)
-                    Text("2.27 kg (5.0 lbs)").tag(2.26796)
-                    Text("5.0 kg (~11 lbs)").tag(5.0)
-                }
-                .listRowBackground(AmoledPalette.cardSurface)
-            }
-        } header: {
-            Text("Milestones")
-        }
-    }
-
-    // MARK: - Smoothing Math
-
-    private var smoothingSection: some View {
-        Section {
-            ForEach(SmoothingMethod.allCases) { method in
-                let isSelected = activeProfile.smoothingMethod == method
+            // Sample Data & Clear Data
+            HStack(spacing: 8) {
                 Button {
-                    activeProfile.smoothingMethod = method
+                    SampleDataSeeder.seedSampleEntries(for: activeProfile, context: modelContext)
+                    try? modelContext.save()
+                    syncNumericFields()
                     WidgetSnapshotSync.publish(for: activeProfile)
                 } label: {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(isSelected ? accent : AmoledPalette.mutedText)
-                            .padding(.top, 2)
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(method.displayName)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                if method == .hybrid {
-                                    Text("DEFAULT")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.black)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(accent, in: Capsule())
-                                }
-                            }
-
-                            Text(method.description)
-                                .font(.caption2)
-                                .foregroundStyle(AmoledPalette.secondaryText)
-                        }
-                    }
-                }
-                .listRowBackground(AmoledPalette.cardSurface)
-            }
-        } header: {
-            Text("Smoothing Math")
-        }
-    }
-
-    // MARK: - Appearance & Privacy
-
-    private var appearanceSection: some View {
-        Section {
-            HStack {
-                Label("Surface", systemImage: "moon.fill")
-                    .foregroundStyle(.white)
-                Spacer()
-                Text("AMOLED True Black")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AmoledPalette.secondaryText)
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-
-            Button {
-                showingThemeSheet = true
-            } label: {
-                HStack {
-                    Label("Accent Theme", systemImage: "paintpalette.fill")
+                    Text("Load Sample Data")
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.white)
-                    Spacer()
-                    HStack(spacing: 8) {
-                        Circle()
-                            .strokeBorder(accent, lineWidth: 4)
-                            .frame(width: 18, height: 18)
-                        Text(activeProfile.accentTheme.displayName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(accent)
-                        Image(systemName: "chevron.right")
-                            .font(.caption2)
-                            .foregroundStyle(AmoledPalette.mutedText)
-                    }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-        } header: {
-            Text("Appearance")
-        }
-    }
+                .buttonStyle(.plain)
 
-    private var unitsAndPrivacySection: some View {
-        Section {
-            Picker("Weight Units", selection: unitBinding) {
-                ForEach(WeightUnit.allCases) { u in
-                    Text(u.displayName).tag(u)
+                Button(role: .destructive) {
+                    showingClearDataConfirm = true
+                } label: {
+                    Text("Clear Entries")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AmoledPalette.negativeRed)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(AmoledPalette.negativeRed.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .buttonStyle(.plain)
             }
-            .listRowBackground(AmoledPalette.cardSurface)
-
-            Toggle(isOn: faceIDBinding) {
-                Label("\(lockManager.biometryDisplayName) / Passcode Lock", systemImage: lockManager.biometryIconName)
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-        } header: {
-            Text("Units & Privacy")
         }
     }
 
-    // MARK: - Data Tools & Dynamic Version
-
-    private var dataToolsSection: some View {
-        Section {
-            Button {
-                SampleDataSeeder.seedSampleEntries(for: activeProfile, context: modelContext)
-                try? modelContext.save()
-                syncNumericFields()
-                WidgetSnapshotSync.publish(for: activeProfile)
-            } label: {
-                Label("Load Sample 110-Day Dataset", systemImage: "sparkles.rectangle.stack")
-                    .foregroundStyle(accent)
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-
-            Button(role: .destructive) {
-                showingClearDataConfirm = true
-            } label: {
-                Label("Clear All Entries for \(activeProfile.name)", systemImage: "trash")
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-        } header: {
-            Text("Data Management")
-        }
-    }
-
-    private var aboutSection: some View {
-        Section {
-            HStack {
-                Text("TrendScale")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                Spacer()
-                Text(appVersionString)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(AmoledPalette.secondaryText)
-            }
-            .listRowBackground(AmoledPalette.cardSurface)
-        } header: {
-            Text("About")
-        }
-    }
-
-    // MARK: - Field Sync & Mutations
+    // MARK: - Field Sync, CSV Import & Data Mutations
 
     private func syncNumericFields() {
         heightCmText = String(format: "%.0f", activeProfile.heightCm)
@@ -668,42 +976,56 @@ struct SettingsView: View {
         }
     }
 
-    private func createNewProfile() {
-        let trimmed = newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = trimmed.isEmpty ? "Profile \(allProfiles.count + 1)" : trimmed
-        let nextTheme = AccentTheme.allCases[allProfiles.count % AccentTheme.allCases.count]
-        let created = UserProfile(
-            name: name,
-            isActive: true,
-            heightCm: activeProfile.heightCm,
-            goalWeightKg: activeProfile.goalWeightKg,
-            weightUnit: activeProfile.weightUnit,
-            accentTheme: nextTheme
-        )
-        for p in allProfiles { p.isActive = false }
-        modelContext.insert(created)
-        try? modelContext.save()
-        onSwitchProfile(created)
-        newProfileName = ""
-    }
-
-    private func deleteActiveProfile() {
-        guard allProfiles.count > 1 else { return }
-        let fallback = allProfiles.first(where: { $0.id != activeProfile.id })
-        modelContext.delete(activeProfile)
-        if let fallback {
-            fallback.isActive = true
-            onSwitchProfile(fallback)
-        }
-        try? modelContext.save()
-    }
-
     private func clearActiveProfileEntries() {
         for entry in (activeProfile.entries ?? []) {
             modelContext.delete(entry)
         }
         try? modelContext.save()
         WidgetSnapshotSync.publish(for: activeProfile)
+    }
+
+    private func handleCSVImport(result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            importAlertTitle = "Import Failed"
+            importAlertMessage = error.localizedDescription
+            showingImportAlert = true
+
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let didStartAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if didStartAccess { url.stopAccessingSecurityScopedResource() }
+            }
+
+            do {
+                let rawText = try String(contentsOf: url, encoding: .utf8)
+                let parsed = CSVService.parseCSV(rawText, fallbackUnit: activeProfile.weightUnit)
+                let dedup = CSVService.deduplicate(rows: parsed.rows, existingEntries: activeProfile.entries ?? [])
+
+                for row in dedup.uniqueRows {
+                    let entry = WeightEntry(
+                        weightKg: row.weightKg,
+                        date: row.date,
+                        note: row.note,
+                        appleHealthId: row.appleHealthId,
+                        source: row.source,
+                        profile: activeProfile
+                    )
+                    modelContext.insert(entry)
+                }
+                try modelContext.save()
+                WidgetSnapshotSync.publish(for: activeProfile)
+
+                importAlertTitle = "Import Complete (\(parsed.formatName))"
+                importAlertMessage = "Imported \(dedup.uniqueRows.count) weigh-in(s). Skipped \(dedup.skippedDuplicates) duplicate(s) and \(parsed.invalidCount) unrecognized row(s)."
+                showingImportAlert = true
+            } catch {
+                importAlertTitle = "Could Not Read File"
+                importAlertMessage = error.localizedDescription
+                showingImportAlert = true
+            }
+        }
     }
 }
 
@@ -713,10 +1035,13 @@ struct SettingsView: View {
     let container = try! ModelContainer(for: UserProfile.self, WeightEntry.self, configurations: config)
     let profile = UserProfile(name: "Primary", goalWeightKg: 78.0)
     container.mainContext.insert(profile)
+    let summary = TrendEngine.analyze(profile: profile)
     return SettingsView(
         activeProfile: profile,
         allProfiles: [profile],
+        summary: summary,
         lockManager: BiometricLockManager(),
+        openProfilesManager: .constant(false),
         onSwitchProfile: { _ in }
     )
     .modelContainer(container)

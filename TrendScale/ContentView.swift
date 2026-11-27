@@ -10,6 +10,7 @@ struct ContentView: View {
 
     @State private var selectedTab: AppTab = .summary
     @State private var showingLogWeightSheet: Bool = false
+    @State private var openProfilesManagerTrigger: Bool = false
     @State private var lockManager = BiometricLockManager()
     @State private var didCheckInitialLock: Bool = false
 
@@ -35,7 +36,15 @@ struct ContentView: View {
                 TabView(selection: $selectedTab) {
                     SummaryView(
                         profile: profile,
+                        allProfiles: profiles,
                         summary: summary,
+                        onSwitchProfile: { chosen in
+                            switchActiveProfile(to: chosen)
+                        },
+                        onViewAllProfiles: {
+                            selectedTab = .settings
+                            openProfilesManagerTrigger = true
+                        },
                         onLogWeightTap: { showingLogWeightSheet = true }
                     )
                     .tabItem {
@@ -66,16 +75,11 @@ struct ContentView: View {
                     SettingsView(
                         activeProfile: profile,
                         allProfiles: profiles,
+                        summary: summary,
                         lockManager: lockManager,
+                        openProfilesManager: $openProfilesManagerTrigger,
                         onSwitchProfile: { chosen in
-                            for p in profiles {
-                                p.isActive = (p.id == chosen.id)
-                            }
-                            try? modelContext.save()
-                            WidgetSnapshotSync.publish(for: chosen)
-                            Task {
-                                await HealthKitManager.shared.startObservingBodyMass(for: chosen, context: modelContext)
-                            }
+                            switchActiveProfile(to: chosen)
                         }
                     )
                     .tabItem {
@@ -129,6 +133,17 @@ struct ContentView: View {
                     await HealthKitManager.shared.startObservingBodyMass(for: profile, context: modelContext)
                 }
             }
+        }
+    }
+
+    private func switchActiveProfile(to chosen: UserProfile) {
+        for p in profiles {
+            p.isActive = (p.id == chosen.id)
+        }
+        try? modelContext.save()
+        WidgetSnapshotSync.publish(for: chosen)
+        Task {
+            await HealthKitManager.shared.startObservingBodyMass(for: chosen, context: modelContext)
         }
     }
 

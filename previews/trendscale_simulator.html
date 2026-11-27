@@ -92,18 +92,91 @@
 
   /* Nav Bar */
   .nav-header {
-    padding: 4px 18px 10px;
-    display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 4px 16px 10px;
+    display: flex; flex-direction: column; gap: 6px;
     background: var(--bg);
     flex-shrink: 0;
+    position: relative;
+    z-index: 35;
   }
-  .nav-title-wrap { display: flex; flex-direction: column; gap: 2px; }
+  .nav-top-row {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .profiles-pill-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 11px; border-radius: 999px;
+    background: var(--elevated);
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+    color: #fff; font-size: 13px; font-weight: 700;
+    white-space: nowrap; cursor: pointer;
+    transition: transform 0.12s, background 0.15s;
+  }
+  .profiles-pill-btn:active { transform: scale(0.95); }
+  .profiles-dropdown-backdrop {
+    position: absolute; inset: 0; z-index: 45; display: none;
+  }
+  .profiles-dropdown-backdrop.open { display: block; }
+  .profiles-dropdown {
+    position: absolute; top: 90px; left: 16px; width: 274px; z-index: 46;
+    background: rgba(24, 26, 32, 0.97);
+    backdrop-filter: blur(20px);
+    border: 1px solid rgba(255,255,255,0.13);
+    border-radius: 16px;
+    box-shadow: 0 18px 46px rgba(0,0,0,0.82);
+    overflow: hidden;
+    display: none;
+    animation: popIn 0.14s ease-out;
+  }
+  .profiles-dropdown.open { display: block; }
+  @keyframes popIn { from { opacity: 0; transform: scale(0.94) translateY(-6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+  .pdrop-item {
+    width: 100%; border: none; background: transparent; color: #fff;
+    padding: 11px 14px; text-align: left; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid rgba(255,255,255,0.07);
+  }
+  .pdrop-item:last-child { border-bottom: none; }
+  .pdrop-item:hover { background: rgba(255,255,255,0.06); }
+  .pdrop-divider { height: 6px; background: rgba(0,0,0,0.45); border-bottom: 1px solid rgba(255,255,255,0.07); }
+
+  /* Collapsible Settings Accordion */
+  .acc-card {
+    background: var(--card); border: 1px solid var(--hairline);
+    border-radius: 17px; overflow: hidden; margin-bottom: 9px;
+    transition: border-color 0.18s;
+  }
+  .acc-card.expanded { border-color: color-mix(in srgb, var(--accent) 42%, transparent); }
+  .acc-header {
+    width: 100%; border: none; background: transparent; color: #fff;
+    display: flex; align-items: center; gap: 11px;
+    padding: 12px 13px; text-align: left; cursor: pointer;
+  }
+  .acc-icon {
+    width: 32px; height: 32px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; flex-shrink: 0;
+  }
+  .acc-chevron {
+    font-size: 12px; font-weight: 800; color: var(--text-muted);
+    transition: transform 0.2s ease, color 0.2s;
+  }
+  .acc-card.expanded .acc-chevron { transform: rotate(90deg); color: var(--accent); }
+  .acc-body {
+    border-top: 1px solid var(--hairline);
+    padding: 12px 13px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .acc-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--elevated); border-radius: 11px; padding: 10px 11px; font-size: 12px;
+  }
+
   .profile-pill {
     display: inline-flex; align-items: center; gap: 6px;
     font-size: 11px; font-weight: 600; color: var(--text-sec);
   }
   .profile-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-  .nav-title { font-size: 28px; font-weight: 800; letter-spacing: -0.5px; margin: 0; line-height: 1.1; }
+  .nav-title { font-size: 25px; font-weight: 800; letter-spacing: -0.5px; margin: 0; line-height: 1.12; }
   .nav-actions { display: flex; align-items: center; gap: 8px; }
   .icon-btn {
     width: 32px; height: 32px; border-radius: 50%;
@@ -484,6 +557,10 @@
       <!-- Dynamic Nav Header -->
       <div class="nav-header" id="navHeader"></div>
 
+      <!-- Native-style Profile Switcher Dropdown -->
+      <div class="profiles-dropdown-backdrop" id="profileMenuBackdrop" onclick="closeProfileMenu()"></div>
+      <div class="profiles-dropdown" id="profileDropdownMenu"></div>
+
       <!-- Main Scrollable Viewport -->
       <div class="content-scroll" id="mainContent"></div>
 
@@ -575,6 +652,46 @@
         </div>
       </div>
 
+      <!-- Edit Profile Sheet -->
+      <div class="sheet-backdrop" id="editProfileBackdrop" onclick="if(event.target===this) closeEditProfileSheet()">
+        <div class="sheet">
+          <div class="sheet-grabber"></div>
+          <div class="sheet-nav">
+            <button class="sheet-btn" style="color:var(--text-sec)" onclick="closeEditProfileSheet()">Cancel</button>
+            <span style="font-weight:700;font-size:15px">Edit Profile</span>
+            <button class="sheet-btn" style="color:var(--accent)" onclick="saveEditedProfile()">Save</button>
+          </div>
+          <div style="display:flex;justify-content:center;margin-bottom:14px">
+            <div id="editProfileAvatar" style="width:66px;height:66px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800"></div>
+          </div>
+          <div class="card" style="padding:12px">
+            <div class="eyebrow" style="margin-bottom:7px">Profile Name</div>
+            <input type="text" id="editProfileNameInput" class="dark-input" style="width:100%;font-size:14px;font-weight:700;padding:10px" placeholder="Your name" oninput="updateEditProfilePreview()" />
+          </div>
+          <div class="card" style="padding:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <span class="eyebrow">Accent Color</span>
+              <span id="editProfileColorName" style="font-size:11px;font-weight:700;color:var(--accent)"></span>
+            </div>
+            <div id="editProfileColorDots" style="display:grid;grid-template-columns:repeat(9,1fr);gap:6px"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Manage All Profiles Sheet -->
+      <div class="sheet-backdrop" id="manageProfilesBackdrop" onclick="if(event.target===this) closeManageProfilesSheet()">
+        <div class="sheet">
+          <div class="sheet-grabber"></div>
+          <div class="sheet-nav">
+            <span style="width:44px"></span>
+            <span style="font-weight:700;font-size:15px">Manage Profiles</span>
+            <button class="sheet-btn" style="color:var(--accent)" onclick="closeManageProfilesSheet()">Done</button>
+          </div>
+          <div id="manageProfilesList" style="display:flex;flex-direction:column;gap:9px;margin-bottom:12px"></div>
+          <button class="soft-btn" style="background:var(--accent);color:#000;padding:12px;font-size:13px" onclick="addNewProfile()">+ Add New Profile</button>
+        </div>
+      </div>
+
       <!-- Face ID Lock Screen Overlay -->
       <div class="lock-overlay" id="lockOverlay">
         <div style="width:84px;height:84px;border-radius:50%;background:color-mix(in srgb,var(--accent) 18%,transparent);display:flex;align-items:center;justify-content:center;font-size:36px">🔒</div>
@@ -663,6 +780,11 @@ const state = {
   showReferenceLines: true,
   scrubIndex: null,
   editingEntryId: null,
+  expandedSettings: {},
+  editingProfileId: null,
+  editProfileThemeDraft: 'sapphire',
+  hkConnected: false,
+  hkLastSync: null,
   wheelWhole: 82,
   wheelDec: 4,
   wheelStone: 12,
@@ -671,7 +793,7 @@ const state = {
   profiles: [
     {
       id: 'p1',
-      name: 'Alex (Cut)',
+      name: 'Primary',
       heightCm: 178,
       startWeightKg: 92.4,
       startDate: '',
@@ -1018,8 +1140,40 @@ function render() {
   else container.innerHTML = renderSettings(p, s);
 }
 
+function profileUpdatedLabel(pr) {
+  const count = pr.entries.length;
+  const lbl = count === 1 ? '1 weight entry' : `${count} weight entries`;
+  if (!count) return `${lbl} • No logs yet`;
+  const latest = pr.entries.reduce((m, e) => new Date(e.date) > new Date(m.date) ? e : m, pr.entries[0]);
+  const d = new Date(latest.date);
+  const now = new Date();
+  const isToday = d.toDateString() === now.toDateString();
+  const yest = new Date(now); yest.setDate(now.getDate() - 1);
+  const isYest = d.toDateString() === yest.toDateString();
+  const when = isToday ? 'Today' : (isYest ? 'Yesterday' : fmtDateShort(d));
+  return `${lbl} • Updated: ${when}`;
+}
+
 function renderHeader(p) {
-  const titles = { summary: 'TrendScale', charts: 'Charts', logbook: 'Logbook', settings: 'Settings' };
+  const nav = document.getElementById('navHeader');
+  if (state.tab === 'summary') {
+    nav.innerHTML = `
+      <div class="nav-top-row">
+        <button class="profiles-pill-btn" onclick="toggleProfileMenu()">
+          <span style="color:var(--accent)">👤</span>
+          <span>Profiles</span>
+          <span style="font-size:10px;color:var(--text-sec)">▾</span>
+        </button>
+        <div class="nav-actions">
+          <button class="icon-btn primary" title="Log Weight" onclick="openLogSheet(null)">+</button>
+        </div>
+      </div>
+      <h1 class="nav-title">${p.name}'s Summary</h1>
+    `;
+    return;
+  }
+
+  const titles = { charts: 'Charts', logbook: 'Logbook', settings: 'Settings' };
   let actions = `<button class="icon-btn primary" title="Log Weight" onclick="openLogSheet(null)">+</button>`;
   if (state.tab === 'logbook') {
     actions = `
@@ -1028,15 +1182,61 @@ function renderHeader(p) {
       <button class="icon-btn primary" title="Log Weight" onclick="openLogSheet(null)">+</button>
     `;
   } else if (state.tab === 'settings') {
-    actions = `<button class="icon-btn" title="Accent Theme" onclick="openThemeSheet()">🎨</button>`;
+    actions = ``;
   }
-  document.getElementById('navHeader').innerHTML = `
-    <div class="nav-title-wrap">
-      <div class="profile-pill"><span class="profile-dot"></span>${p.name} • ${p.unit.toUpperCase()}</div>
-      <h1 class="nav-title">${titles[state.tab]}</h1>
+  nav.innerHTML = `
+    <div class="nav-top-row" style="align-items:flex-end">
+      <div>
+        <div class="profile-pill"><span class="profile-dot"></span>${p.name} • ${p.unit.toUpperCase()}</div>
+        <h1 class="nav-title" style="margin-top:2px">${titles[state.tab]}</h1>
+      </div>
+      <div class="nav-actions">${actions}</div>
     </div>
-    <div class="nav-actions">${actions}</div>
   `;
+}
+
+function toggleProfileMenu() {
+  const menu = document.getElementById('profileDropdownMenu');
+  if (menu.classList.contains('open')) { closeProfileMenu(); return; }
+  const curId = activeProfile().id;
+  menu.innerHTML = state.profiles.map(pr => {
+    const isAct = pr.id === curId;
+    return `
+      <button class="pdrop-item" onclick="selectProfileFromMenu('${pr.id}')">
+        <div style="min-width:0">
+          <div style="font-size:13px;font-weight:700;color:#fff">${pr.name}</div>
+          <div style="font-size:10px;color:var(--text-sec);margin-top:2px">${profileUpdatedLabel(pr)}</div>
+        </div>
+        <span style="color:var(--accent);font-weight:900;font-size:14px">${isAct ? '✓' : ''}</span>
+      </button>`;
+  }).join('') + `
+    <div class="pdrop-divider"></div>
+    <button class="pdrop-item" onclick="viewAllProfilesFromMenu()">
+      <span style="font-size:13px;font-weight:700;color:var(--accent)">View All Profiles...</span>
+      <span style="font-size:14px">👥</span>
+    </button>`;
+  menu.classList.add('open');
+  document.getElementById('profileMenuBackdrop').classList.add('open');
+}
+
+function closeProfileMenu() {
+  document.getElementById('profileDropdownMenu').classList.remove('open');
+  document.getElementById('profileMenuBackdrop').classList.remove('open');
+}
+
+function selectProfileFromMenu(id) {
+  state.activeProfileId = id;
+  state.scrubIndex = null;
+  closeProfileMenu();
+  render();
+  showToast(`Switched to ${activeProfile().name}`);
+}
+
+function viewAllProfilesFromMenu() {
+  closeProfileMenu();
+  state.tab = 'settings';
+  render();
+  openManageProfilesSheet();
 }
 
 // ==================== TAB 1: SUMMARY ====================
@@ -1624,105 +1824,268 @@ function renderLogbook(p, s) {
   return html;
 }
 
-// ==================== TAB 4: SETTINGS ====================
+// ==================== TAB 4: COLLAPSIBLE SETTINGS ====================
+function toggleSettingsSection(key) {
+  state.expandedSettings[key] = !state.expandedSettings[key];
+  render();
+}
+
+function renderAccCard(key, icon, iconBg, iconColor, title, subtitle, bodyHtml) {
+  const exp = !!state.expandedSettings[key];
+  return `
+    <div class="acc-card ${exp ? 'expanded' : ''}">
+      <button class="acc-header" onclick="toggleSettingsSection('${key}')">
+        <div class="acc-icon" style="background:${iconBg};color:${iconColor}">${icon}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:700">${title}</div>
+          <div style="font-size:11px;color:var(--text-sec);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${subtitle}</div>
+        </div>
+        <span class="acc-chevron">›</span>
+      </button>
+      ${exp ? `<div class="acc-body">${bodyHtml}</div>` : ''}
+    </div>`;
+}
+
 function renderSettings(p) {
   const u = p.unit;
   const dispUnit = u === 'st' ? 'lbs' : u;
   const goalDisp = fromKg(p.goalWeightKg, dispUnit).toFixed(1);
   const startDisp = (p.startWeightKg != null && p.startWeightKg !== '') ? fromKg(p.startWeightKg, dispUnit).toFixed(1) : '';
   const themeObj = THEMES[p.theme] || THEMES.sapphire;
+  const smObj = SMOOTHING_METHODS.find(m => m.id === p.smoothing) || SMOOTHING_METHODS[0];
+  const msSub = p.milestoneMode === 'equalCount'
+    ? `Equal Milestones • ${p.milestoneCount}`
+    : `Fixed Steps • ${formatWeight(p.milestoneFixedStepKg, u)}`;
 
-  const profileRows = state.profiles.map(pr => `
-    <div class="settings-row clickable" onclick="state.activeProfileId='${pr.id}';state.scrubIndex=null;render()">
-      <div style="display:flex;align-items:center;gap:10px">
-        <span style="width:11px;height:11px;border-radius:50%;background:${(THEMES[pr.theme]||THEMES.sapphire).c1}"></span>
-        <div>
-          <div style="font-weight:700">${pr.name}</div>
-          <div style="font-size:10px;color:var(--text-sec)">${pr.entries.length} entries • Goal ${formatWeight(pr.goalWeightKg, pr.unit)}</div>
+  // Compact Active Profile Card (inline rename + Manage Profiles)
+  const initial = (p.name.trim()[0] || 'P').toUpperCase();
+  const profileHeaderCard = `
+    <div class="card" style="padding:12px 13px;margin-bottom:10px;border-color:color-mix(in srgb,var(--accent) 34%,transparent);display:flex;align-items:center;gap:11px">
+      <div style="display:flex;align-items:center;gap:11px;flex:1;min-width:0;cursor:pointer" onclick="openEditProfileSheet('${p.id}')">
+        <div style="width:40px;height:40px;border-radius:50%;background:color-mix(in srgb,var(--accent) 18%,transparent);border:1.5px solid var(--accent);display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--accent);flex-shrink:0">${initial}</div>
+        <div style="min-width:0">
+          <div style="font-size:15px;font-weight:800;display:flex;align-items:center;gap:6px">
+            <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</span>
+            <span style="font-size:11px;color:var(--accent)">✎</span>
+          </div>
+          <div style="font-size:10px;color:var(--text-sec)">${p.entries.length} entries • Tap to rename</div>
         </div>
       </div>
-      <span style="color:var(--accent);font-weight:800">${pr.id === p.id ? '✓' : ''}</span>
-    </div>`).join('');
+      <button class="soft-btn" style="width:auto;padding:7px 11px;border-radius:999px" onclick="openManageProfilesSheet()">Profiles (${state.profiles.length})</button>
+    </div>`;
 
-  const smoothRows = SMOOTHING_METHODS.map(m => {
+  // 1. Profile & Goals Body
+  const bodyGoals = `
+    <div class="acc-row">
+      <span>Height (cm)</span>
+      <input type="number" class="dark-input" style="width:76px;text-align:right" value="${p.heightCm}" onchange="activeProfile().heightCm=Math.max(100,Math.min(240,Number(this.value)||175));render()" />
+    </div>
+    <div class="acc-row">
+      <span>Final Goal (${dispUnit})</span>
+      <input type="number" step="0.1" class="dark-input" style="width:76px;text-align:right" value="${goalDisp}" onchange="activeProfile().goalWeightKg=toKg(Number(this.value)||75,'${dispUnit}');render()" />
+    </div>
+    <div class="acc-row">
+      <div><div>Start Weight Override</div><div style="font-size:10px;color:var(--text-muted)">Blank = first entry</div></div>
+      <input type="number" step="0.1" placeholder="Auto" class="dark-input" style="width:76px;text-align:right" value="${startDisp}" onchange="activeProfile().startWeightKg=this.value===''?null:toKg(Number(this.value),'${dispUnit}');render()" />
+    </div>
+    <div class="acc-row">
+      <div><div>Start Over Baseline Date</div><div style="font-size:10px;color:var(--text-muted)">Resets baseline date</div></div>
+      <input type="date" class="dark-input" max="${new Date().toISOString().slice(0,10)}" value="${p.startDate||''}" onchange="activeProfile().startDate=this.value;render()" />
+    </div>`;
+
+  // 2. Milestones Body
+  const bodyMilestones = `
+    <div class="segmented" style="margin:0">
+      <button class="seg-btn ${p.milestoneMode==='equalCount'?'active':''}" onclick="activeProfile().milestoneMode='equalCount';render()">Equal Milestones</button>
+      <button class="seg-btn ${p.milestoneMode==='fixedStep'?'active':''}" onclick="activeProfile().milestoneMode='fixedStep';render()">Fixed Steps</button>
+    </div>
+    ${p.milestoneMode === 'equalCount' ? `
+      <div class="acc-row">
+        <span>Milestone Count</span>
+        <select class="dark-select" onchange="activeProfile().milestoneCount=Number(this.value);render()">
+          ${[5,8,10,12,15,20].map(n => `<option value="${n}" ${p.milestoneCount===n?'selected':''}>${n} milestones</option>`).join('')}
+        </select>
+      </div>` : `
+      <div class="acc-row">
+        <span>Step Increment</span>
+        <select class="dark-select" onchange="activeProfile().milestoneFixedStepKg=Number(this.value);render()">
+          <option value="1" ${p.milestoneFixedStepKg===1?'selected':''}>1.0 kg (~2.2 lbs)</option>
+          <option value="2" ${p.milestoneFixedStepKg===2?'selected':''}>2.0 kg (~4.4 lbs)</option>
+          <option value="2.268" ${Math.abs(p.milestoneFixedStepKg-2.268)<0.05?'selected':''}>2.27 kg (5.0 lbs)</option>
+          <option value="5" ${p.milestoneFixedStepKg===5?'selected':''}>5.0 kg (~11 lbs)</option>
+        </select>
+      </div>`}`;
+
+  // 3. Smoothing Math Body
+  const bodySmooth = SMOOTHING_METHODS.map(m => {
     const sel = p.smoothing === m.id;
     return `
-      <div class="settings-row clickable" style="align-items:flex-start" onclick="activeProfile().smoothing='${m.id}';render()">
-        <span style="color:${sel?'var(--accent)':'var(--text-muted)'};font-size:15px;margin-top:1px">${sel ? '●' : '○'}</span>
+      <div class="acc-row" style="align-items:flex-start;cursor:pointer;border:1px solid ${sel?'color-mix(in srgb,var(--accent) 45%,transparent)':'transparent'}" onclick="activeProfile().smoothing='${m.id}';render()">
+        <span style="color:${sel?'var(--accent)':'var(--text-muted)'};font-size:14px">${sel ? '●' : '○'}</span>
         <div style="flex:1">
-          <div style="font-weight:700;font-size:12px">${m.name} ${m.badge ? `<span class="badge" style="background:var(--accent);color:#000;font-size:8px;margin-left:4px">${m.badge}</span>` : ''}</div>
-          <div style="font-size:10px;color:var(--text-sec);margin-top:2px;line-height:1.35">${m.desc}</div>
+          <div style="font-weight:700;font-size:12px">${m.name} ${m.badge ? `<span class="badge" style="background:var(--accent);color:#000;font-size:8px;margin-left:3px">${m.badge}</span>` : ''}</div>
+          <div style="font-size:10px;color:var(--text-sec);margin-top:2px;line-height:1.3">${m.desc}</div>
         </div>
       </div>`;
   }).join('');
 
-  return `
-    <div class="settings-group-title">Profiles</div>
-    <div class="settings-group">
-      ${profileRows}
-      <div class="settings-row clickable" style="color:var(--accent);font-weight:700" onclick="addNewProfile()">+ Add Profile</div>
+  // 4. Appearance Body (Inline 3x3 Donut Swatches)
+  const bodyAppearance = `
+    <div class="acc-row">
+      <span>Surface</span>
+      <span style="color:var(--text-sec);font-weight:600">AMOLED True Black (#000)</span>
     </div>
-
-    <div class="settings-group-title">Profile &amp; Goals</div>
-    <div class="settings-group">
-      <div class="settings-row">
-        <span>Height (cm)</span>
-        <input type="number" class="dark-input" style="width:82px;text-align:right" value="${p.heightCm}" onchange="activeProfile().heightCm=Math.max(100,Math.min(240,Number(this.value)||175));render()" />
-      </div>
-      <div class="settings-row">
-        <span>Final Goal (${dispUnit})</span>
-        <input type="number" step="0.1" class="dark-input" style="width:82px;text-align:right" value="${goalDisp}" onchange="activeProfile().goalWeightKg=toKg(Number(this.value)||75,'${dispUnit}');render()" />
-      </div>
-      <div class="settings-row">
-        <div><div>Start Weight Override</div><div style="font-size:10px;color:var(--text-muted)">Blank = first entry</div></div>
-        <input type="number" step="0.1" placeholder="Auto" class="dark-input" style="width:82px;text-align:right" value="${startDisp}" onchange="activeProfile().startWeightKg=this.value===''?null:toKg(Number(this.value),'${dispUnit}');render()" />
-      </div>
-      <div class="settings-row">
-        <div><div>"Start Over" Date</div><div style="font-size:10px;color:var(--text-muted)">Resets baseline date</div></div>
-        <input type="date" class="dark-input" max="${new Date().toISOString().slice(0,10)}" value="${p.startDate||''}" onchange="activeProfile().startDate=this.value;render()" />
-      </div>
-      <div class="settings-row">
-        <span>Milestones</span>
-        <select class="dark-select" onchange="updateMilestoneSetting(this.value)">
-          <option value="eq:5" ${p.milestoneMode==='equalCount'&&p.milestoneCount===5?'selected':''}>5 Equal</option>
-          <option value="eq:10" ${p.milestoneMode==='equalCount'&&p.milestoneCount===10?'selected':''}>10 Equal</option>
-          <option value="eq:15" ${p.milestoneMode==='equalCount'&&p.milestoneCount===15?'selected':''}>15 Equal</option>
-          <option value="fix:2" ${p.milestoneMode==='fixedStep'&&p.milestoneFixedStepKg===2?'selected':''}>Fixed 2 kg steps</option>
-          <option value="fix:2.268" ${p.milestoneMode==='fixedStep'&&Math.abs(p.milestoneFixedStepKg-2.268)<0.05?'selected':''}>Fixed 5 lb steps</option>
-        </select>
-      </div>
-    </div>
-
-    <div class="settings-group-title">Smoothing Math</div>
-    <div class="settings-group">${smoothRows}</div>
-
-    <div class="settings-group-title">Appearance &amp; Units</div>
-    <div class="settings-group">
-      <div class="settings-row">
-        <span>Surface</span>
-        <span style="font-size:12px;color:var(--text-sec);font-weight:600">AMOLED True Black (#000)</span>
-      </div>
-      <div class="settings-row clickable" onclick="openThemeSheet()">
-        <span>Accent Theme (9)</span>
-        <span style="display:flex;align-items:center;gap:7px;color:var(--accent);font-weight:700">
-          <span style="width:14px;height:14px;border-radius:50%;border:3.5px solid ${themeObj.c1}"></span>
-          ${themeObj.name} ›
-        </span>
-      </div>
-      <div class="settings-row">
-        <span>Units</span>
-        <div class="segmented" style="margin:0;width:148px">
-          <button class="seg-btn ${u==='kg'?'active':''}" onclick="activeProfile().unit='kg';render()">kg</button>
-          <button class="seg-btn ${u==='lbs'?'active':''}" onclick="activeProfile().unit='lbs';render()">lbs</button>
-          <button class="seg-btn ${u==='st'?'active':''}" onclick="activeProfile().unit='st';render()">st</button>
-        </div>
-      </div>
-      <div class="settings-row clickable" onclick="activeProfile().useFaceID=!activeProfile().useFaceID;render()">
-        <span>Face ID / Passcode Lock</span>
-        <div class="switch ${p.useFaceID?'on':''}"></div>
-      </div>
-      ${p.useFaceID ? `<div class="settings-row clickable" style="color:var(--accent);font-weight:700" onclick="document.getElementById('lockOverlay').classList.add('open')">Preview Lock Screen 🔒</div>` : ''}
+    <div class="donut-grid" style="padding:12px 8px;gap:12px">
+      ${Object.entries(THEMES).map(([id, t]) => `
+        <button class="donut-item ${id===p.theme?'selected':''}" onclick="activeProfile().theme='${id}';render()">
+          <div class="donut-halo" style="width:50px;height:50px">
+            <div class="donut-ring" style="width:40px;height:40px;background:conic-gradient(${t.c1}, ${t.c2}, ${t.c1})">
+              <div class="donut-hole" style="width:20px;height:20px;color:${t.c1}">${id===p.theme ? '✓' : ''}</div>
+            </div>
+          </div>
+          <span>${t.name}</span>
+        </button>`).join('')}
     </div>`;
+
+  // 5. Units & Privacy Body
+  const bodyUnits = `
+    <div class="acc-row">
+      <span>Weight Units</span>
+      <div class="segmented" style="margin:0;width:146px">
+        <button class="seg-btn ${u==='kg'?'active':''}" onclick="activeProfile().unit='kg';render()">kg</button>
+        <button class="seg-btn ${u==='lbs'?'active':''}" onclick="activeProfile().unit='lbs';render()">lbs</button>
+        <button class="seg-btn ${u==='st'?'active':''}" onclick="activeProfile().unit='st';render()">st</button>
+      </div>
+    </div>
+    <div class="acc-row" style="cursor:pointer" onclick="activeProfile().useFaceID=!activeProfile().useFaceID;render()">
+      <span>Face ID / Passcode Lock</span>
+      <div class="switch ${p.useFaceID?'on':''}"></div>
+    </div>
+    ${p.useFaceID ? `<button class="soft-btn" onclick="document.getElementById('lockOverlay').classList.add('open')">Preview Lock Screen 🔒</button>` : ''}`;
+
+  // 6. Sync & Data Body
+  const bodySync = `
+    <div class="acc-row" style="flex-direction:column;align-items:stretch;gap:8px">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <div>
+          <div style="font-weight:700">❤️ Apple Health Sync</div>
+          <div style="font-size:10px;color:${state.hkConnected?'var(--green)':'var(--text-sec)'}">
+            ${state.hkConnected ? `Connected • Last synced ${state.hkLastSync}` : 'Full history import + live smart-scale sync'}
+          </div>
+        </div>
+        ${state.hkConnected ? `<span class="badge green">Active</span>` : ''}
+      </div>
+      <button class="soft-btn" onclick="simulateHealthKitSync()">${state.hkConnected ? 'Sync Apple Health Now' : 'Connect & Sync Apple Health Now'}</button>
+    </div>
+    <div class="acc-row">
+      <div>
+        <div style="font-weight:700">☁️ iCloud Sync: Active</div>
+        <div style="font-size:10px;color:var(--text-sec)">iCloud.com.bigdaddycool74.TrendScale</div>
+      </div>
+      <span style="width:9px;height:9px;border-radius:50%;background:var(--green)"></span>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="soft-btn" onclick="exportCSV()">⇪ Export CSV</button>
+      <button class="soft-btn" onclick="openCSVSheet()">⇩ Import CSV</button>
+    </div>`;
+
+  return (
+    profileHeaderCard +
+    renderAccCard('goals', '🧍', 'color-mix(in srgb,var(--accent) 16%,transparent)', 'var(--accent)', 'Profile & Goals', `${p.heightCm} cm • Goal ${formatWeight(p.goalWeightKg, u)}`, bodyGoals) +
+    renderAccCard('milestones', '🏁', 'rgba(245,158,11,0.16)', '#F59E0B', 'Milestones', msSub, bodyMilestones) +
+    renderAccCard('smoothing', '〰', 'rgba(6,182,212,0.16)', '#06B6D4', 'Smoothing Math', smObj.name, bodySmooth) +
+    renderAccCard('appearance', '🎨', 'color-mix(in srgb,var(--accent) 16%,transparent)', 'var(--accent)', 'Appearance', `AMOLED • ${themeObj.name}`, bodyAppearance) +
+    renderAccCard('units', '🔒', 'rgba(34,197,94,0.16)', '#22C55E', 'Units & Privacy', `${u} • Face ID ${p.useFaceID ? 'On' : 'Off'}`, bodyUnits) +
+    renderAccCard('sync', '☁', 'rgba(236,72,153,0.16)', '#EC4899', 'Sync & Data', `${state.hkConnected ? 'HealthKit Connected' : 'HealthKit Ready'} • iCloud Active`, bodySync) +
+    `<div style="text-align:center;font-size:10px;color:var(--text-muted);padding:6px 0 8px">TrendScale • Version 0.0.2 (Build 2)</div>`
+  );
+}
+
+// ==================== EDIT & MANAGE PROFILES SHEETS ====================
+function openEditProfileSheet(profileId) {
+  const target = state.profiles.find(pr => pr.id === profileId) || activeProfile();
+  state.editingProfileId = target.id;
+  state.editProfileThemeDraft = target.theme;
+  document.getElementById('editProfileNameInput').value = target.name;
+  updateEditProfilePreview();
+  document.getElementById('editProfileBackdrop').classList.add('open');
+}
+
+function updateEditProfilePreview() {
+  const name = document.getElementById('editProfileNameInput').value.trim() || 'P';
+  const t = THEMES[state.editProfileThemeDraft] || THEMES.sapphire;
+  const av = document.getElementById('editProfileAvatar');
+  av.textContent = name[0].toUpperCase();
+  av.style.background = t.c1 + '28';
+  av.style.border = `2.5px solid ${t.c1}`;
+  av.style.color = t.c1;
+  document.getElementById('editProfileColorName').textContent = t.name;
+  document.getElementById('editProfileColorDots').innerHTML = Object.entries(THEMES).map(([id, th]) => `
+    <button style="width:28px;height:28px;border-radius:50%;border:2px solid ${id===state.editProfileThemeDraft?'#fff':'transparent'};background:transparent;padding:2px;cursor:pointer;display:flex;align-items:center;justify-content:center" onclick="state.editProfileThemeDraft='${id}';updateEditProfilePreview()">
+      <span style="width:20px;height:20px;border-radius:50%;background:${th.c1};display:block"></span>
+    </button>`).join('');
+}
+
+function closeEditProfileSheet() { document.getElementById('editProfileBackdrop').classList.remove('open'); }
+
+function saveEditedProfile() {
+  const target = state.profiles.find(pr => pr.id === state.editingProfileId);
+  const newName = document.getElementById('editProfileNameInput').value.trim();
+  if (target && newName) {
+    target.name = newName;
+    target.theme = state.editProfileThemeDraft;
+    showToast(`Profile renamed to "${newName}"`);
+  }
+  closeEditProfileSheet();
+  render();
+  if (document.getElementById('manageProfilesBackdrop').classList.contains('open')) {
+    renderManageProfilesList();
+  }
+}
+
+function openManageProfilesSheet() {
+  renderManageProfilesList();
+  document.getElementById('manageProfilesBackdrop').classList.add('open');
+}
+function closeManageProfilesSheet() { document.getElementById('manageProfilesBackdrop').classList.remove('open'); }
+
+function renderManageProfilesList() {
+  const curId = activeProfile().id;
+  document.getElementById('manageProfilesList').innerHTML = state.profiles.map(pr => {
+    const t = THEMES[pr.theme] || THEMES.sapphire;
+    const isAct = pr.id === curId;
+    return `
+      <div class="card" style="padding:11px 12px;margin:0;border-color:${isAct ? t.c1 + '77' : 'var(--hairline)'};display:flex;align-items:center;gap:10px">
+        <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:pointer" onclick="state.activeProfileId='${pr.id}';state.scrubIndex=null;render();renderManageProfilesList()">
+          <div style="width:36px;height:36px;border-radius:50%;background:${t.c1}26;color:${t.c1};display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0">${(pr.name[0]||'P').toUpperCase()}</div>
+          <div style="min-width:0">
+            <div style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:5px">
+              <span>${pr.name}</span>
+              ${isAct ? `<span style="color:${t.c1}">✓</span>` : ''}
+            </div>
+            <div style="font-size:10px;color:var(--text-sec)">${profileUpdatedLabel(pr)}</div>
+          </div>
+        </div>
+        <button class="icon-btn" style="width:30px;height:30px;font-size:12px;color:${t.c1}" title="Edit Profile" onclick="openEditProfileSheet('${pr.id}')">✎</button>
+        ${state.profiles.length > 1 ? `<button class="log-del-btn" onclick="deleteProfileById('${pr.id}')">✕</button>` : ''}
+      </div>`;
+  }).join('');
+}
+
+function deleteProfileById(id) {
+  if (state.profiles.length <= 1) return;
+  state.profiles = state.profiles.filter(pr => pr.id !== id);
+  if (state.activeProfileId === id) state.activeProfileId = state.profiles[0].id;
+  render();
+  renderManageProfilesList();
+  showToast('Profile deleted');
+}
+
+function simulateHealthKitSync() {
+  state.hkConnected = true;
+  state.hkLastSync = 'Just now';
+  render();
+  showToast('Apple Health synced (0 duplicates)');
 }
 
 // ==================== DUAL-WHEEL PICKER SHEET ====================
@@ -1991,6 +2354,9 @@ function addNewProfile() {
   state.activeProfileId = id;
   showToast(`Created profile "${name.trim()}"`);
   render();
+  if (document.getElementById('manageProfilesBackdrop').classList.contains('open')) {
+    renderManageProfilesList();
+  }
 }
 function reloadSampleData() {
   activeProfile().entries = generateSampleEntries(92.4, 0.088, 108);
