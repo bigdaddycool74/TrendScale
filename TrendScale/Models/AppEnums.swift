@@ -90,6 +90,7 @@ enum ChartTimeframe: String, CaseIterable, Identifiable {
     case m6 = "6M"
     case y1 = "1Y"
     case all = "All"
+    case monthly = "Monthly"
 
     var id: String { rawValue }
 
@@ -100,7 +101,7 @@ enum ChartTimeframe: String, CaseIterable, Identifiable {
         case .d90: return 90
         case .m6: return 180
         case .y1: return 365
-        case .all: return nil
+        case .all, .monthly: return nil
         }
     }
 }

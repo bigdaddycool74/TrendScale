@@ -339,13 +339,36 @@
   .fab:active { transform: scale(0.95); }
 
   /* Charts */
-  .tf-row { display: flex; gap: 5px; margin-bottom: 12px; }
+  .tf-row { display: flex; gap: 5px; margin-bottom: 12px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .tf-row::-webkit-scrollbar { display: none; }
   .tf-pill {
-    flex: 1; border: 1px solid var(--hairline); border-radius: 999px;
-    padding: 7px 0; background: var(--card); color: var(--text-sec);
-    font-size: 11px; font-weight: 700; cursor: pointer;
+    flex: 0 0 auto; border: 1px solid var(--hairline); border-radius: 999px;
+    padding: 7px 10px; background: var(--card); color: var(--text-sec);
+    font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap;
   }
   .tf-pill.active { background: var(--accent); color: #000; border-color: transparent; }
+  .month-nav-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--card); border: 1px solid var(--hairline);
+    border-radius: 15px; padding: 7px 10px; margin-bottom: 12px;
+  }
+  .month-nav-arrow {
+    width: 32px; height: 32px; border-radius: 50%; border: none;
+    background: var(--elevated); color: #fff; font-size: 15px; font-weight: 800;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .month-nav-arrow:disabled { opacity: 0.3; cursor: default; }
+  .month-bar-wrap {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 8px;
+    height: 138px; padding: 14px 4px 2px;
+  }
+  .month-bar-col {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    gap: 5px; height: 100%; cursor: pointer; border: none; background: transparent; padding: 0;
+  }
+  .month-bar-val { font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .month-bar-rect { width: 100%; max-width: 36px; border-radius: 7px 7px 3px 3px; transition: height 0.2s, background 0.18s; }
+  .month-bar-lbl { font-size: 10px; font-weight: 700; }
   .chart-canvas-wrap { position: relative; width: 100%; height: 265px; touch-action: none; }
   #trendChartCanvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
   .toggle-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
@@ -786,6 +809,7 @@ const state = {
   showAllMilestones: false,
   showBMIThresholds: false,
   timeframe: '90D',
+  selectedMonthKey: null,
   showVarianceBand: true,
   showReferenceLines: true,
   scrubIndex: null,
@@ -805,7 +829,7 @@ const state = {
       id: 'p1',
       name: 'Primary',
       heightCm: 178,
-      startWeightKg: 92.4,
+      startWeightKg: 98.8,
       startDate: '',
       goalWeightKg: 78.0,
       milestoneMode: 'equalCount',
@@ -817,7 +841,7 @@ const state = {
       theme: 'sapphire',
       commitmentDate: new Date(Date.now() + 84 * 86400000).toISOString().slice(0, 10),
       useFaceID: false,
-      entries: generateSampleEntries(92.4, 0.088, 108)
+      entries: generateSampleEntries(98.8, 0.082, 175)
     },
     {
       id: 'p2',
@@ -1610,8 +1634,66 @@ function openMilestonesSheet() {
 }
 function closeMilestonesSheet() { document.getElementById('milestonesSheetBackdrop').classList.remove('open'); }
 
-// ==================== TAB 2: CHARTS ====================
+// ==================== TAB 2: CHARTS & MONTHLY ANALYTICS ====================
+function computeAllMonths(s) {
+  const pts = s.allPts;
+  if (!pts.length) return [];
+  const buckets = new Map();
+  pts.forEach(pt => {
+    const d = new Date(pt.date);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (!buckets.has(key)) {
+      const start = new Date(d.getFullYear(), d.getMonth(), 1);
+      buckets.set(key, {
+        id: key, start,
+        fullTitle: start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+        shortLabel: start.toLocaleDateString('en-US', { month: 'short' }),
+        totalDays: new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(),
+        points: []
+      });
+    }
+    buckets.get(key).points.push(pt);
+  });
+
+  const ordered = [...buckets.values()].sort((a, b) => a.start - b.start);
+  return ordered.map(b => {
+    const mPts = b.points;
+    const startTs = b.start.getTime();
+    const priorClosing = [...pts].reverse().find(pt => pt.ts < startTs);
+    const startTrendKg = priorClosing ? priorClosing.trendKg : mPts[0].trendKg;
+    const baseTs = priorClosing ? priorClosing.ts : mPts[0].ts;
+    const endTrendKg = mPts[mPts.length - 1].trendKg;
+    const netChangeKg = endTrendKg - startTrendKg;
+    const pctChange = startTrendKg > 0 ? (netChangeKg / startTrendKg) * 100 : 0;
+    const raws = mPts.map(x => x.weightKg);
+    const elapsedDays = Math.max(1, (mPts[mPts.length - 1].ts - baseTs) / 86400000);
+    const weeklyRateKg = (netChangeKg / elapsedDays) * 7;
+    const uniqueDays = new Set(mPts.map(x => new Date(x.date).toDateString())).size;
+    const avgFluct = mPts.reduce((acc, x) => acc + Math.abs(x.weightKg - x.trendKg), 0) / mPts.length;
+    return {
+      ...b,
+      startTrendKg, endTrendKg, netChangeKg, pctChange,
+      monthLowKg: Math.min(...raws), monthHighKg: Math.max(...raws),
+      weeklyRateKg, daysWeighed: uniqueDays, avgFluctKg: avgFluct
+    };
+  });
+}
+
+function getSelectedMonthIndex(months) {
+  if (!months.length) return -1;
+  if (state.selectedMonthKey) {
+    const idx = months.findIndex(m => m.id === state.selectedMonthKey);
+    if (idx >= 0) return idx;
+  }
+  return months.length - 1;
+}
+
 function getFilteredChartPoints(s) {
+  if (state.timeframe === 'Monthly') {
+    const months = computeAllMonths(s);
+    const idx = getSelectedMonthIndex(months);
+    return idx >= 0 ? months[idx].points : [];
+  }
   const daysMap = { '14D': 14, '30D': 30, '90D': 90, '6M': 180, '1Y': 365, 'All': null };
   const days = daysMap[state.timeframe];
   if (!days || !s.allPts.length) return s.allPts;
@@ -1620,13 +1702,36 @@ function getFilteredChartPoints(s) {
   return sub.length >= 2 ? sub : s.allPts;
 }
 
+function selectChartMonth(key) {
+  state.selectedMonthKey = key;
+  state.scrubIndex = null;
+  render();
+}
+
+function stepChartMonth(delta) {
+  const months = computeAllMonths(analyze(activeProfile()));
+  const idx = getSelectedMonthIndex(months);
+  const next = idx + delta;
+  if (next >= 0 && next < months.length) {
+    state.selectedMonthKey = months[next].id;
+    state.scrubIndex = null;
+    render();
+  }
+}
+
 function renderCharts(p, s) {
   const u = p.unit;
+  const isMonthly = state.timeframe === 'Monthly';
+  const months = isMonthly ? computeAllMonths(s) : [];
+  const mIdx = isMonthly ? getSelectedMonthIndex(months) : -1;
+  const curM = mIdx >= 0 ? months[mIdx] : null;
+  const priorM = mIdx > 0 ? months[mIdx - 1] : null;
+
   const pts = getFilteredChartPoints(s);
   const inspected = (state.scrubIndex != null && pts[state.scrubIndex]) ? pts[state.scrubIndex] : pts[pts.length - 1];
   const isScrub = state.scrubIndex != null && pts[state.scrubIndex];
 
-  const tfs = ['14D', '30D', '90D', '6M', '1Y', 'All'].map(tf =>
+  const tfs = ['14D', '30D', '90D', '6M', '1Y', 'All', 'Monthly'].map(tf =>
     `<button class="tf-pill ${state.timeframe===tf?'active':''}" onclick="state.timeframe='${tf}';state.scrubIndex=null;render()">${tf}</button>`
   ).join('');
 
@@ -1634,19 +1739,164 @@ function renderCharts(p, s) {
     return `<div class="tf-row">${tfs}</div><div class="card" style="text-align:center;padding:30px">Log at least 2 weigh-ins to view charts.</div>`;
   }
 
+  let monthNavHtml = '';
+  let monthlyHeroHtml = '';
+  let bottomAnalyticsHtml = '';
+
+  if (isMonthly && curM) {
+    const canPrev = mIdx > 0;
+    const canNext = mIdx < months.length - 1;
+    const monthOptions = [...months].reverse().map(m =>
+      `<option value="${m.id}" ${m.id===curM.id?'selected':''}>${m.fullTitle}</option>`
+    ).join('');
+
+    monthNavHtml = `
+      <div class="month-nav-bar">
+        <button class="month-nav-arrow" ${canPrev ? '' : 'disabled'} onclick="stepChartMonth(-1)">‹</button>
+        <select class="dark-select" style="border-radius:999px;font-weight:700;padding:6px 12px;border-color:color-mix(in srgb,var(--accent) 40%,transparent)" onchange="selectChartMonth(this.value)">
+          ${monthOptions}
+        </select>
+        <button class="month-nav-arrow" ${canNext ? '' : 'disabled'} onclick="stepChartMonth(1)">›</button>
+      </div>`;
+
+    // Comparison pill & banner text
+    let compPillHtml = '';
+    let momBannerText = `First recorded month • Net change: ${formatDelta(curM.netChangeKg, u)}`;
+    const netFav = s.isLosing ? curM.netChangeKg <= 0 : curM.netChangeKg >= 0;
+
+    if (priorM) {
+      const diff = s.isLosing ? ((-curM.netChangeKg) - (-priorM.netChangeKg)) : (curM.netChangeKg - priorM.netChangeKg);
+      const fav = diff >= -0.04;
+      const pillStr = Math.abs(diff) < 0.05
+        ? `vs ${priorM.shortLabel}: Same pace`
+        : (diff > 0
+            ? `vs ${priorM.shortLabel}: -${formatWeight(diff, u)} more ${s.isLosing ? 'lost' : 'gained'}`
+            : `vs ${priorM.shortLabel}: ${formatWeight(Math.abs(diff), u)} less ${s.isLosing ? 'lost' : 'gained'}`);
+      compPillHtml = `<span class="badge ${fav ? 'green' : 'red'}" style="padding:5px 9px">${pillStr}</span>`;
+      momBannerText = `vs ${priorM.fullTitle}: ${formatDelta(curM.netChangeKg, u)} (${diff >= 0 ? '+' : '-'}${formatWeight(Math.abs(diff), u)} ${diff >= 0 ? 'more' : 'less'} ${s.isLosing ? 'lost' : 'gained'})`;
+    }
+
+    monthlyHeroHtml = `
+      <div class="card" style="padding:14px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px">
+          <div>
+            <div class="eyebrow">${curM.fullTitle} Trend</div>
+            <div style="margin-top:3px">
+              <span style="font-size:32px;font-weight:800;font-variant-numeric:tabular-nums">${formatWeight(curM.endTrendKg, u, false, 1)}</span>
+              ${u !== 'st' ? `<span style="font-size:15px;font-weight:700;color:var(--accent);margin-left:3px">${u}</span>` : ''}
+            </div>
+          </div>
+          ${compPillHtml}
+        </div>
+        <div class="metric-grid-3">
+          <div class="mini-tile"><div class="mini-tile-label">Month Low</div><div class="mini-tile-val" style="color:var(--accent)">${formatWeight(curM.monthLowKg, u)}</div></div>
+          <div class="mini-tile"><div class="mini-tile-label">Month High</div><div class="mini-tile-val">${formatWeight(curM.monthHighKg, u)}</div></div>
+          <div class="mini-tile"><div class="mini-tile-label">Net Shift</div><div class="mini-tile-val" style="color:${netFav?'var(--green)':'var(--red)'}">${formatDelta(curM.netChangeKg, u)}</div></div>
+        </div>
+      </div>`;
+
+    const rateFav = s.isLosing ? curM.weeklyRateKg <= 0 : curM.weeklyRateKg >= 0;
+    const pctStr = `${curM.pctChange > 0.01 ? '+' : ''}${curM.pctChange.toFixed(1)}% body wt`;
+    const priorRateSub = priorM ? `vs ${priorM.shortLabel}: ${formatRate(priorM.weeklyRateKg, u)}` : 'First tracked month';
+
+    // 4-6 Month Comparison Bar Chart
+    const barEnd = Math.min(months.length, Math.max(6, mIdx + 2));
+    const barStart = Math.max(0, barEnd - 6);
+    const barMonths = months.slice(barStart, barEnd);
+    const maxAbsVal = Math.max(0.5, ...barMonths.map(m => Math.abs(fromKg(m.netChangeKg, u === 'kg' ? 'kg' : 'lbs'))));
+
+    const barColsHtml = barMonths.map(m => {
+      const progressVal = s.isLosing ? -m.netChangeKg : m.netChangeKg;
+      const dispVal = fromKg(progressVal, u === 'kg' ? 'kg' : 'lbs');
+      const hPx = Math.max(10, Math.round((Math.abs(dispVal) / maxAbsVal) * 86));
+      const isSel = m.id === curM.id;
+      const fav = dispVal >= 0;
+      const col = isSel ? 'var(--accent)' : (fav ? 'rgba(34,197,94,0.48)' : 'rgba(239,68,68,0.55)');
+      return `
+        <button class="month-bar-col" onclick="selectChartMonth('${m.id}')">
+          <span class="month-bar-val" style="color:${isSel ? '#fff' : 'var(--text-sec)'}">${Math.abs(dispVal).toFixed(1)}</span>
+          <div class="month-bar-rect" style="height:${hPx}px;background:${col};${isSel ? 'box-shadow:0 0 10px var(--accent)' : ''}"></div>
+          <span class="month-bar-lbl" style="color:${isSel ? 'var(--accent)' : 'var(--text-muted)'}">${m.shortLabel}</span>
+        </button>`;
+    }).join('');
+
+    bottomAnalyticsHtml = `
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group"><span class="card-icon">🗓</span><span class="card-title">Monthly Performance</span></div>
+          <span class="badge">${curM.shortLabel}</span>
+        </div>
+        <div style="background:linear-gradient(90deg, ${netFav ? 'rgba(34,197,94,0.16)' : 'rgba(239,68,68,0.16)'}, var(--elevated));border:1px solid ${netFav ? 'rgba(34,197,94,0.32)' : 'rgba(239,68,68,0.32)'};border-radius:13px;padding:11px 12px;margin-bottom:11px">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:800;margin-bottom:4px">
+            <span>${formatWeight(curM.startTrendKg, u)} → ${formatWeight(curM.endTrendKg, u)}</span>
+            <span style="color:${netFav?'var(--green)':'var(--red)'}">${formatDelta(curM.netChangeKg, u)}</span>
+          </div>
+          <div style="font-size:11px;color:var(--text-sec)">${momBannerText}</div>
+        </div>
+        <div class="metric-grid-2">
+          <div class="mini-tile">
+            <div class="mini-tile-label">${s.isLosing ? 'Total Loss' : 'Total Change'}</div>
+            <div class="mini-tile-val" style="color:${netFav?'var(--green)':'var(--red)'}">${formatDelta(curM.netChangeKg, u)}</div>
+            <div class="mini-tile-sub">${pctStr}</div>
+          </div>
+          <div class="mini-tile">
+            <div class="mini-tile-label">Month Range</div>
+            <div class="mini-tile-val">${formatWeight(curM.monthLowKg, u, false)} – ${formatWeight(curM.monthHighKg, u)}</div>
+            <div class="mini-tile-sub">Low to High scale</div>
+          </div>
+          <div class="mini-tile">
+            <div class="mini-tile-label">Trend Rate</div>
+            <div class="mini-tile-val" style="color:${rateFav?'var(--green)':'var(--red)'}">${formatRate(curM.weeklyRateKg, u)}</div>
+            <div class="mini-tile-sub">${priorRateSub}</div>
+          </div>
+          <div class="mini-tile">
+            <div class="mini-tile-label">Tracking Consistency</div>
+            <div class="mini-tile-val" style="color:var(--accent)">${curM.daysWeighed} / ${curM.totalDays} days</div>
+            <div class="mini-tile-sub">Avg fluct ±${formatWeight(curM.avgFluctKg, u, true, 2)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group"><span class="card-icon">📊</span><span class="card-title">Monthly Weight Loss Comparison</span></div>
+          <span class="badge">Tap a bar</span>
+        </div>
+        <div class="month-bar-wrap">${barColsHtml}</div>
+        <div style="font-size:10px;color:var(--text-muted);margin-top:6px">Net weight lost (${u === 'kg' ? 'kg' : 'lbs'}) across recent months. Tap any bar to jump to that month.</div>
+      </div>`;
+  } else {
+    const rawVals = pts.map(x => x.weightKg);
+    const pLow = Math.min(...rawVals), pHigh = Math.max(...rawVals);
+    const pDelta = pts[pts.length - 1].trendKg - pts[0].trendKg;
+    const pFav = s.isLosing ? pDelta <= 0 : pDelta >= 0;
+    const avgFluct = pts.reduce((a, x) => a + Math.abs(x.weightKg - x.trendKg), 0) / pts.length;
+
+    bottomAnalyticsHtml = `
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group"><span class="card-icon">📊</span><span class="card-title">${state.timeframe} Statistics</span></div>
+          <span class="badge">${pts.length} Logs</span>
+        </div>
+        <div class="metric-grid-2">
+          <div class="mini-tile"><div class="mini-tile-label">Period Change</div><div class="mini-tile-val" style="color:${pFav?'var(--green)':'var(--red)'}">${formatDelta(pDelta, u)}</div></div>
+          <div class="mini-tile"><div class="mini-tile-label">Period Low</div><div class="mini-tile-val" style="color:var(--accent)">${formatWeight(pLow, u)}</div></div>
+          <div class="mini-tile"><div class="mini-tile-label">Period High</div><div class="mini-tile-val">${formatWeight(pHigh, u)}</div></div>
+          <div class="mini-tile"><div class="mini-tile-label">Avg Fluctuation</div><div class="mini-tile-val" style="color:var(--text-sec)">±${formatWeight(avgFluct, u, true, 2)}</div></div>
+        </div>
+      </div>`;
+  }
+
   const delta = inspected.weightKg - inspected.trendKg;
   const dFav = s.isLosing ? delta <= 0 : delta >= 0;
-  const rawVals = pts.map(x => x.weightKg);
-  const pLow = Math.min(...rawVals), pHigh = Math.max(...rawVals);
-  const pDelta = pts[pts.length - 1].trendKg - pts[0].trendKg;
-  const pFav = s.isLosing ? pDelta <= 0 : pDelta >= 0;
-  const avgFluct = pts.reduce((a, x) => a + Math.abs(x.weightKg - x.trendKg), 0) / pts.length;
 
   return `
     <div class="tf-row">${tfs}</div>
+    ${monthNavHtml}
+    ${monthlyHeroHtml}
     <div class="card" style="padding:12px 14px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <span class="eyebrow" style="color:${isScrub ? 'var(--accent)' : 'var(--text-muted)'}">${isScrub ? 'Inspecting Point' : 'Latest in ' + state.timeframe}</span>
+        <span class="eyebrow" style="color:${isScrub ? 'var(--accent)' : 'var(--text-muted)'}">${isScrub ? 'Inspecting Point' : 'Latest in ' + (isMonthly && curM ? curM.shortLabel : state.timeframe)}</span>
         <span style="font-size:12px;font-weight:700">${fmtDateMed(inspected.date)}</span>
       </div>
       <div class="metric-grid-3">
@@ -1674,18 +1924,7 @@ function renderCharts(p, s) {
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-header">
-        <div class="card-title-group"><span class="card-icon">📊</span><span class="card-title">${state.timeframe} Statistics</span></div>
-        <span class="badge">${pts.length} Logs</span>
-      </div>
-      <div class="metric-grid-2">
-        <div class="mini-tile"><div class="mini-tile-label">Period Change</div><div class="mini-tile-val" style="color:${pFav?'var(--green)':'var(--red)'}">${formatDelta(pDelta, u)}</div></div>
-        <div class="mini-tile"><div class="mini-tile-label">Period Low</div><div class="mini-tile-val" style="color:var(--accent)">${formatWeight(pLow, u)}</div></div>
-        <div class="mini-tile"><div class="mini-tile-label">Period High</div><div class="mini-tile-val">${formatWeight(pHigh, u)}</div></div>
-        <div class="mini-tile"><div class="mini-tile-label">Avg Fluctuation</div><div class="mini-tile-val" style="color:var(--text-sec)">±${formatWeight(avgFluct, u, true, 2)}</div></div>
-      </div>
-    </div>`;
+    ${bottomAnalyticsHtml}`;
 }
 
 function drawChart(p, s) {
