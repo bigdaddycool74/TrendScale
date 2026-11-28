@@ -33,6 +33,7 @@ struct SettingsView: View {
     @State private var importAlertMessage: String = ""
     @State private var showingImportAlert: Bool = false
     @State private var showingClearDataConfirm: Bool = false
+    @State private var showingReassignHealthConfirm: Bool = false
 
     private var isCloudKitLive: Bool {
         TrendScaleApp.isCloudKitConfigured && FileManager.default.ubiquityIdentityToken != nil
@@ -40,6 +41,17 @@ struct SettingsView: View {
 
     private var cloudKitDetail: String {
         TrendScaleApp.cloudKitStatusDetail
+    }
+
+    private var isActiveProfileLinkedToHealth: Bool {
+        healthKit.isLinked(to: activeProfile)
+    }
+
+    private var otherHealthLinkedProfile: UserProfile? {
+        guard healthKit.isConnected, let linkedId = healthKit.linkedProfileId, linkedId != activeProfile.id else {
+            return nil
+        }
+        return allProfiles.first(where: { $0.id == linkedId })
     }
 
     @State private var goalWeightText: String = ""
@@ -254,6 +266,17 @@ struct SettingsView: View {
             } message: {
                 Text("This permanently deletes all weigh-in records for \(activeProfile.name).")
             }
+            .confirmationDialog("Switch Apple Health Profile?", isPresented: $showingReassignHealthConfirm, titleVisibility: .visible) {
+                Button("Link Apple Health to \(activeProfile.name)") {
+                    Task {
+                        await healthKit.syncNow(for: activeProfile, context: modelContext)
+                        syncNumericFields()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Apple Health tracks one person per iPhone. Linking \(activeProfile.name) will unlink \(otherHealthLinkedProfile?.name ?? "the previous profile") so data never mixes.")
+            }
         }
     }
 
@@ -423,7 +446,14 @@ struct SettingsView: View {
     }
 
     private var syncDataSubtitle: String {
-        let hk = healthKit.isConnected ? "HealthKit Connected" : "HealthKit Ready"
+        let hk: String
+        if isActiveProfileLinkedToHealth {
+            hk = "HealthKit Active"
+        } else if otherHealthLinkedProfile != nil {
+            hk = "Private (Health on \(otherHealthLinkedProfile?.name ?? "Other"))"
+        } else {
+            hk = "HealthKit Off"
+        }
         let icloud = isCloudKitLive ? "iCloud Active" : "Local Storage"
         return "\(hk) • \(icloud)"
     }
@@ -759,16 +789,20 @@ struct SettingsView: View {
                             Text("Unavailable on this device")
                                 .font(.caption2)
                                 .foregroundStyle(AmoledPalette.mutedText)
-                        } else if healthKit.isConnected {
+                        } else if isActiveProfileLinkedToHealth {
                             if let lastSync = healthKit.lastSyncDate {
-                                Text("Connected • \(lastSync.formatted(.relative(presentation: .named)))")
+                                Text("Linked to \(activeProfile.name) • \(lastSync.formatted(.relative(presentation: .named)))")
                                     .font(.caption2)
                                     .foregroundStyle(AmoledPalette.positiveGreen)
                             } else {
-                                Text("Connected • Two-way sync active")
+                                Text("Linked to \(activeProfile.name) • Two-way sync active")
                                     .font(.caption2)
                                     .foregroundStyle(AmoledPalette.positiveGreen)
                             }
+                        } else if let owner = otherHealthLinkedProfile {
+                            Text("Linked to \(owner.name) • \(activeProfile.name) stays private")
+                                .font(.caption2)
+                                .foregroundStyle(AmoledPalette.secondaryText)
                         } else {
                             Text("Full history import + live smart-scale sync")
                                 .font(.caption2)
@@ -780,17 +814,30 @@ struct SettingsView: View {
 
                     if healthKit.isSyncing {
                         ProgressView().tint(accent)
-                    } else if healthKit.isConnected {
+                    } else if isActiveProfileLinkedToHealth {
                         Text("Active")
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(AmoledPalette.positiveGreen)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                             .background(AmoledPalette.positiveGreen.opacity(0.15), in: Capsule())
+                    } else if otherHealthLinkedProfile != nil {
+                        Text("Isolated")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(AmoledPalette.secondaryText)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.08), in: Capsule())
                     }
                 }
 
-                if !healthKit.lastSyncSummary.isEmpty {
+                if let owner = otherHealthLinkedProfile {
+                    Text("Apple Health tracks one person per iPhone. Entries logged in \(activeProfile.name) stay private and will not mix with \(owner.name)'s Apple Health data.")
+                        .font(.caption2)
+                        .foregroundStyle(AmoledPalette.secondaryText)
+                }
+
+                if isActiveProfileLinkedToHealth && !healthKit.lastSyncSummary.isEmpty {
                     Text(healthKit.lastSyncSummary)
                         .font(.caption2)
                         .foregroundStyle(AmoledPalette.secondaryText)
@@ -802,7 +849,7 @@ struct SettingsView: View {
                         .foregroundStyle(AmoledPalette.negativeRed)
                 }
 
-                if let bundleWarning = healthKit.signingBundleIdWarning {
+                if isActiveProfileLinkedToHealth, let bundleWarning = healthKit.signingBundleIdWarning {
                     HStack(alignment: .top, spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.caption2)
@@ -815,25 +862,74 @@ struct SettingsView: View {
                     .background(AmoledPalette.warningAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
 
-                Button {
-                    Task {
-                        await healthKit.syncNow(for: activeProfile, context: modelContext)
-                        syncNumericFields()
+                if isActiveProfileLinkedToHealth {
+                    HStack(spacing: 8) {
+                        Button {
+                            Task {
+                                await healthKit.syncNow(for: activeProfile, context: modelContext)
+                                syncNumericFields()
+                            }
+                        } label: {
+                            HStack {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                Text("Sync Apple Health Now")
+                                    .fontWeight(.semibold)
+                            }
+                            .font(.caption)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .foregroundStyle(accent)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(healthKit.isSyncing || !healthKit.isHealthDataAvailable)
+
+                        Button {
+                            healthKit.disconnect()
+                        } label: {
+                            Text("Unlink")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .foregroundStyle(AmoledPalette.secondaryText)
+                        }
+                        .buttonStyle(.plain)
                     }
-                } label: {
-                    HStack {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                        Text(healthKit.isConnected ? "Sync Apple Health Now" : "Connect & Sync Apple Health Now")
-                            .fontWeight(.semibold)
+                } else if otherHealthLinkedProfile != nil {
+                    Button {
+                        showingReassignHealthConfirm = true
+                    } label: {
+                        Text("Switch Apple Health Sync to \(activeProfile.name)")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .foregroundStyle(AmoledPalette.secondaryText)
                     }
-                    .font(.caption)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .foregroundStyle(accent)
+                    .buttonStyle(.plain)
+                    .disabled(healthKit.isSyncing || !healthKit.isHealthDataAvailable)
+                } else {
+                    Button {
+                        Task {
+                            await healthKit.syncNow(for: activeProfile, context: modelContext)
+                            syncNumericFields()
+                        }
+                    } label: {
+                        HStack {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                            Text("Connect & Sync \(activeProfile.name) with Apple Health")
+                                .fontWeight(.semibold)
+                        }
+                        .font(.caption)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(accent)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(healthKit.isSyncing || !healthKit.isHealthDataAvailable)
                 }
-                .buttonStyle(.plain)
-                .disabled(healthKit.isSyncing || !healthKit.isHealthDataAvailable)
             }
             .padding(11)
             .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

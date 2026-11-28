@@ -247,6 +247,18 @@ struct ManageProfilesSheet: View {
                                     .font(.caption)
                                     .foregroundStyle(itemAccent)
                             }
+                            if HealthKitManager.shared.isLinked(to: item) {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "heart.fill")
+                                        .font(.system(size: 8))
+                                    Text("Health")
+                                        .font(.system(size: 9, weight: .bold))
+                                }
+                                .foregroundStyle(.pink)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.pink.opacity(0.16), in: Capsule())
+                            }
                         }
 
                         Text("\(count) \(count == 1 ? "entry" : "entries") • \(updatedStr)")
@@ -318,6 +330,9 @@ struct ManageProfilesSheet: View {
 
     private func deleteProfile(_ target: UserProfile) {
         guard allProfiles.count > 1 else { return }
+        if HealthKitManager.shared.isLinked(to: target) {
+            HealthKitManager.shared.disconnect()
+        }
         let wasActive = target.id == activeProfile.id
         let fallback = allProfiles.first(where: { $0.id != target.id })
         modelContext.delete(target)

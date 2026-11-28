@@ -131,6 +131,7 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             reconcileProfilesAndEntries()
+            HealthKitManager.shared.ensureLinkedProfileMigrated(profiles: profiles)
             if !didCheckInitialLock {
                 didCheckInitialLock = true
                 if let profile = activeProfile {
@@ -139,10 +140,8 @@ struct ContentView: View {
             }
             if let profile = activeProfile {
                 WidgetSnapshotSync.publish(for: profile)
-                Task {
-                    await HealthKitManager.shared.startObservingBodyMass(for: profile, context: modelContext)
-                }
             }
+            startHealthKitObserverIfLinked()
         }
         .onChange(of: allWeightEntries.count) { _, _ in
             reconcileOrphanedEntries()
@@ -152,6 +151,7 @@ struct ContentView: View {
         }
         .onChange(of: profiles.count) { _, _ in
             reconcileProfilesAndEntries()
+            HealthKitManager.shared.ensureLinkedProfileMigrated(profiles: profiles)
         }
         .onChange(of: scenePhase) { _, newPhase in
             guard let profile = activeProfile else { return }
@@ -160,11 +160,20 @@ struct ContentView: View {
                 WidgetSnapshotSync.publish(for: profile)
             } else if newPhase == .active {
                 reconcileProfilesAndEntries()
+                HealthKitManager.shared.ensureLinkedProfileMigrated(profiles: profiles)
                 WidgetSnapshotSync.publish(for: profile)
-                Task {
-                    await HealthKitManager.shared.startObservingBodyMass(for: profile, context: modelContext)
-                }
+                startHealthKitObserverIfLinked()
             }
+        }
+    }
+
+    /// Starts HealthKit observation ONLY for the single profile explicitly linked to Apple Health.
+    private func startHealthKitObserverIfLinked() {
+        guard let linkedProfile = profiles.first(where: { HealthKitManager.shared.isLinked(to: $0) }) else {
+            return
+        }
+        Task {
+            await HealthKitManager.shared.startObservingBodyMass(for: linkedProfile, context: modelContext)
         }
     }
 
@@ -174,9 +183,8 @@ struct ContentView: View {
         }
         try? modelContext.save()
         WidgetSnapshotSync.publish(for: chosen)
-        Task {
-            await HealthKitManager.shared.startObservingBodyMass(for: chosen, context: modelContext)
-        }
+        // Only observe HealthKit for the single Health-linked profile (never auto-sync into secondary profiles)
+        startHealthKitObserverIfLinked()
     }
 
     /// Prevents CloudKit duplicate empty "Primary" profiles and rescues any orphaned WeightEntry rows.
@@ -236,9 +244,10 @@ struct ContentView: View {
         reconcileOrphanedEntries()
     }
 
-    /// Re-attaches any WeightEntry whose `profile` relationship became nil during CloudKit sync.
+    /// Re-attaches any WeightEntry whose `profile` relationship became nil during CloudKit sync
+    /// to the original primary profile (never to a newly created secondary profile).
     private func reconcileOrphanedEntries() {
-        guard let target = activeProfile else { return }
+        guard let target = profiles.min(by: { $0.createdAt < $1.createdAt }) ?? activeProfile else { return }
         let orphans = allWeightEntries.filter { $0.profile == nil }
         guard !orphans.isEmpty else { return }
 

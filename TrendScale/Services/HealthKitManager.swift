@@ -4,7 +4,9 @@ import SwiftData
 import Observation
 
 /// Manages Apple Health (HealthKit) two-way bodyMass sync and optional height auto-fill.
-/// All HealthKit calls are strictly guarded by `HKHealthStore.isHealthDataAvailable()`.
+/// Strictly bound to at most ONE `UserProfile` (`linkedProfileId`) so secondary profiles
+/// stay completely isolated and never mix with or pollute the iPhone owner's Apple Health data.
+/// All HealthKit calls are guarded by `HKHealthStore.isHealthDataAvailable()`.
 @MainActor
 @Observable
 final class HealthKitManager {
@@ -12,6 +14,7 @@ final class HealthKitManager {
 
     var isHealthDataAvailable: Bool = HKHealthStore.isHealthDataAvailable()
     var isConnected: Bool = false
+    var linkedProfileId: UUID? = nil
     var isSyncing: Bool = false
     var lastSyncDate: Date? = nil
     var lastSyncSummary: String = ""
@@ -24,12 +27,60 @@ final class HealthKitManager {
     @ObservationIgnored private var observedContext: ModelContext? = nil
 
     private static let connectedKey = "trendscale_hk_connected"
+    private static let linkedProfileKey = "trendscale_hk_linked_profile_id"
     private static let lastSyncKey = "trendscale_hk_last_sync"
     private static let anchorKey = "trendscale_hk_bodymass_anchor"
 
     private init() {
         self.isConnected = UserDefaults.standard.bool(forKey: HealthKitManager.connectedKey)
         self.lastSyncDate = UserDefaults.standard.object(forKey: HealthKitManager.lastSyncKey) as? Date
+        if let rawId = UserDefaults.standard.string(forKey: HealthKitManager.linkedProfileKey) {
+            self.linkedProfileId = UUID(uuidString: rawId)
+        }
+    }
+
+    // MARK: - Single-Profile Binding Helpers
+
+    func isLinked(to profile: UserProfile) -> Bool {
+        isConnected && linkedProfileId == profile.id
+    }
+
+    /// Ensures existing upgraded users (who connected HealthKit before single-profile binding)
+    /// have HealthKit cleanly pinned to their oldest/primary profile rather than syncing into new profiles.
+    func ensureLinkedProfileMigrated(profiles: [UserProfile]) {
+        guard isConnected, !profiles.isEmpty else { return }
+        if let currentId = linkedProfileId, profiles.contains(where: { $0.id == currentId }) {
+            return
+        }
+        // Pin to oldest created profile (the original primary profile)
+        if let primary = profiles.min(by: { $0.createdAt < $1.createdAt }) {
+            setLinkedProfile(primary.id)
+        }
+    }
+
+    func setLinkedProfile(_ id: UUID?) {
+        linkedProfileId = id
+        if let id {
+            UserDefaults.standard.set(id.uuidString, forKey: HealthKitManager.linkedProfileKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: HealthKitManager.linkedProfileKey)
+        }
+    }
+
+    func disconnect() {
+        if let store = healthStore, let existing = observerQuery {
+            store.stop(existing)
+        }
+        observerQuery = nil
+        observedProfileId = nil
+        observedProfile = nil
+        observedContext = nil
+        isConnected = false
+        setLinkedProfile(nil)
+        UserDefaults.standard.set(false, forKey: HealthKitManager.connectedKey)
+        UserDefaults.standard.removeObject(forKey: HealthKitManager.anchorKey)
+        lastSyncSummary = "Apple Health sync disconnected."
+        errorMessage = nil
     }
 
     /// Detects if the app binary was re-signed with a different app's Bundle ID (which causes
@@ -45,7 +96,7 @@ final class HealthKitManager {
     // MARK: - Authorization & Full Historical Import
 
     /// Requests read & write HealthKit authorization for bodyMass and height,
-    /// then performs a full historical import of all Apple Health weight samples.
+    /// binds Apple Health exclusively to `profile`, and performs a full historical import.
     func connectAndFullImport(for profile: UserProfile, context: ModelContext) async {
         guard HKHealthStore.isHealthDataAvailable(), let store = healthStore else {
             errorMessage = "Apple Health is not available on this device."
@@ -64,6 +115,7 @@ final class HealthKitManager {
             try await store.requestAuthorization(toShare: shareTypes, read: readTypes)
             isConnected = true
             UserDefaults.standard.set(true, forKey: HealthKitManager.connectedKey)
+            setLinkedProfile(profile.id)
 
             // Clear any stale anchor so a manual sync always scans full Apple Health history
             UserDefaults.standard.removeObject(forKey: HealthKitManager.anchorKey)
@@ -74,7 +126,7 @@ final class HealthKitManager {
             // 2. Full historical import of all bodyMass samples (sorted ascending, no limit)
             let stats = try await performFullHistoricalImport(for: profile, context: context, store: store)
 
-            // 3. Prime fresh anchor & start live HKObserverQuery
+            // 3. Prime fresh anchor & start live HKObserverQuery for this linked profile only
             await startObservingBodyMass(for: profile, context: context, skipAutoFullHeal: true)
 
             let now = Date()
@@ -91,7 +143,6 @@ final class HealthKitManager {
                 lastSyncSummary = msg
             }
 
-            // Publish fresh widget snapshot after merge
             WidgetSnapshotSync.publish(for: profile)
         } catch {
             errorMessage = "Apple Health sync failed: \(error.localizedDescription)"
@@ -100,7 +151,7 @@ final class HealthKitManager {
         isSyncing = false
     }
 
-    /// Manual "Sync Apple Health Now" action from Settings.
+    /// Manual "Sync Apple Health Now" action from Settings (binds exclusively to `profile`).
     func syncNow(for profile: UserProfile, context: ModelContext) async {
         guard HKHealthStore.isHealthDataAvailable() else {
             errorMessage = "Apple Health is not available on this device."
@@ -170,11 +221,17 @@ final class HealthKitManager {
         return latestHeightCm
     }
 
-    // MARK: - Live Two-Way Sync: Write / Edit Sample to Apple Health
+    // MARK: - Live Two-Way Sync: Write / Edit Sample to Apple Health (Linked Profile ONLY)
 
-    /// Writes a newly logged or edited WeightEntry to Apple Health with explicit TrendScale HKDevice metadata.
-    func syncEntryToAppleHealth(_ entry: WeightEntry, previousAppleHealthId: String? = nil) async {
-        guard HKHealthStore.isHealthDataAvailable(), isConnected, let store = healthStore else {
+    /// Writes a newly logged or edited WeightEntry to Apple Health ONLY if `profile` is the Apple Health linked profile.
+    func syncEntryToAppleHealth(
+        _ entry: WeightEntry,
+        for profile: UserProfile,
+        previousAppleHealthId: String? = nil
+    ) async {
+        guard HKHealthStore.isHealthDataAvailable(),
+              isLinked(to: profile),
+              let store = healthStore else {
             return
         }
 
@@ -183,12 +240,11 @@ final class HealthKitManager {
             return
         }
 
-        // If editing an existing synced entry, best-effort delete prior app-owned sample
         if let oldIdString = previousAppleHealthId, let oldUUID = UUID(uuidString: oldIdString) {
             await deleteOwnedSample(uuid: oldUUID, type: bodyMassType, store: store)
         }
 
-        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.5"
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.7"
         let device = HKDevice(
             name: "TrendScale",
             manufacturer: "TrendScale",
@@ -225,10 +281,10 @@ final class HealthKitManager {
         }
     }
 
-    /// Best-effort deletion of a HealthKit sample owned by TrendScale when deleted or edited.
-    func deleteEntryFromAppleHealth(_ entry: WeightEntry) async {
+    /// Best-effort deletion of a HealthKit sample owned by TrendScale ONLY if `profile` is the linked profile.
+    func deleteEntryFromAppleHealth(_ entry: WeightEntry, for profile: UserProfile) async {
         guard HKHealthStore.isHealthDataAvailable(),
-              isConnected,
+              isLinked(to: profile),
               let store = healthStore,
               let idString = entry.appleHealthId,
               let uuid = UUID(uuidString: idString) else {
@@ -254,25 +310,25 @@ final class HealthKitManager {
         }
     }
 
-    // MARK: - Live Incoming Sync: HKObserverQuery + HKAnchoredObjectQuery
+    // MARK: - Live Incoming Sync: HKObserverQuery + HKAnchoredObjectQuery (Linked Profile ONLY)
 
-    /// Starts an HKObserverQuery on bodyMass and pulls updates.
-    /// If HealthKit is connected but the active profile currently has 0 local entries,
-    /// automatically resets the anchor and runs a full historical import so data never stays missing.
+    /// Starts an HKObserverQuery on bodyMass strictly for the single Apple Health linked profile.
+    /// Secondary profiles are completely ignored and never receive Apple Health imports.
     func startObservingBodyMass(
         for profile: UserProfile,
         context: ModelContext,
         skipAutoFullHeal: Bool = false
     ) async {
-        guard HKHealthStore.isHealthDataAvailable(), isConnected, let store = healthStore else {
+        guard HKHealthStore.isHealthDataAvailable(),
+              isLinked(to: profile),
+              let store = healthStore else {
             return
         }
 
-        // Keep main-actor references so the @Sendable HKObserverQuery callback never captures non-Sendable types
         observedProfile = profile
         observedContext = context
 
-        // Auto-heal: if connected to HealthKit yet local profile has 0 entries, reset anchor & re-import full history
+        // Auto-heal ONLY for the Health-linked profile if its local store became empty
         if !skipAutoFullHeal && (profile.entries ?? []).isEmpty {
             UserDefaults.standard.removeObject(forKey: HealthKitManager.anchorKey)
             if let stats = try? await performFullHistoricalImport(for: profile, context: context, store: store),
@@ -285,10 +341,8 @@ final class HealthKitManager {
             }
         }
 
-        // Run an immediate anchored fetch on launch / foreground
         await fetchAnchoredUpdates(for: profile, context: context)
 
-        // Avoid duplicating observer for the same profile
         if observerQuery != nil && observedProfileId == profile.id {
             return
         }
@@ -305,8 +359,9 @@ final class HealthKitManager {
                 return
             }
             Task { @MainActor [weak self] in
-                if let self, let activeProfile = self.observedProfile, let activeContext = self.observedContext {
-                    await self.fetchAnchoredUpdates(for: activeProfile, context: activeContext)
+                if let self, let linkedProfile = self.observedProfile, let activeContext = self.observedContext,
+                   self.isLinked(to: linkedProfile) {
+                    await self.fetchAnchoredUpdates(for: linkedProfile, context: activeContext)
                 }
                 completionHandler()
             }
@@ -318,7 +373,9 @@ final class HealthKitManager {
     }
 
     func fetchAnchoredUpdates(for profile: UserProfile, context: ModelContext) async {
-        guard HKHealthStore.isHealthDataAvailable(), isConnected, let store = healthStore else {
+        guard HKHealthStore.isHealthDataAvailable(),
+              isLinked(to: profile),
+              let store = healthStore else {
             return
         }
 
@@ -360,7 +417,6 @@ final class HealthKitManager {
         into profile: UserProfile,
         context: ModelContext
     ) -> (added: Int, skipped: Int) {
-        // Fetch all persisted WeightEntry rows directly from SwiftData to avoid stale relationship faults
         let allPersisted = (try? context.fetch(FetchDescriptor<WeightEntry>())) ?? (profile.entries ?? [])
         let existing = allPersisted.filter { $0.profile?.id == profile.id }
 
@@ -380,14 +436,12 @@ final class HealthKitManager {
             let weightKg = sample.quantity.doubleValue(for: .gramUnit(with: .kilo))
             guard weightKg >= 15.0 && weightKg <= 450.0 else { continue }
 
-            // 1. Exact UUID match
             if existingHealthIds.contains(uuidString) {
                 skippedCount += 1
                 continue
             }
 
-            // 2. Timestamp + weight match (prevents duplicates from CSV imports or manual entry)
-            let sampleTs = sample.startDate.timeIntervalSince1970
+            let sampleTs = sample.startDate.timeIntervalSince(Date(timeIntervalSince1970: 0))
             if let matchIdx = existingRecords.firstIndex(where: {
                 abs($0.ts - sampleTs) <= 60.0 && abs($0.kg - weightKg) <= 0.15
             }) {
@@ -399,7 +453,6 @@ final class HealthKitManager {
                 continue
             }
 
-            // 3. Same-10s timestamp match (guard against double writebacks)
             if existingRecords.contains(where: { abs($0.ts - sampleTs) <= 10.0 }) {
                 skippedCount += 1
                 continue
@@ -420,7 +473,6 @@ final class HealthKitManager {
             )
             context.insert(newEntry)
 
-            // Maintain BOTH sides of the SwiftData relationship explicitly
             if !profileEntryIds.contains(newEntry.id) {
                 profileEntries.append(newEntry)
                 profileEntryIds.insert(newEntry.id)

@@ -1161,7 +1161,7 @@ function renderHeader(p) {
       <div class="nav-top-row">
         <button class="profiles-pill-btn" onclick="toggleProfileMenu()">
           <span style="color:var(--accent)">👤</span>
-          <span>Profiles</span>
+          <span>${p.name}</span>
           <span style="font-size:10px;color:var(--text-sec)">▾</span>
         </button>
         <div class="nav-actions">
@@ -2344,12 +2344,12 @@ function addNewProfile() {
   const keys = Object.keys(THEMES);
   const id = 'p_' + Date.now();
   state.profiles.push({
-    id, name: name.trim(), heightCm: 175, startWeightKg: 84.0, startDate: '',
+    id, name: name.trim(), heightCm: 175, startWeightKg: null, startDate: '',
     goalWeightKg: 76.0, milestoneMode: 'equalCount', milestoneCount: 10, milestoneFixedStepKg: 2.0,
     smoothing: 'hybrid', unit: 'kg', bmiStandard: 'who',
     theme: keys[state.profiles.length % keys.length],
     commitmentDate: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10),
-    useFaceID: false, entries: generateSampleEntries(84.0, 0.06, 45)
+    useFaceID: false, entries: []
   });
   state.activeProfileId = id;
   showToast(`Created profile "${name.trim()}"`);

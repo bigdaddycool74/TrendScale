@@ -277,8 +277,9 @@ struct LogbookView: View {
     }
 
     private func deleteEntry(_ entry: WeightEntry) {
+        let ownerProfile = profile
         Task {
-            await HealthKitManager.shared.deleteEntryFromAppleHealth(entry)
+            await HealthKitManager.shared.deleteEntryFromAppleHealth(entry, for: ownerProfile)
         }
         modelContext.delete(entry)
         try? modelContext.save()

@@ -125,7 +125,7 @@ struct SummaryView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(accent)
 
-                Text("Profiles")
+                Text(profile.name)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -152,9 +152,10 @@ struct SummaryView: View {
         let sorted = item.sortedEntriesDescending
         let count = sorted.count
         let entryLabel = count == 1 ? "1 weight entry" : "\(count) weight entries"
+        let healthTag = HealthKitManager.shared.isLinked(to: item) ? " • ♥ Health" : ""
 
         guard let latestDate = sorted.first?.date else {
-            return "\(entryLabel) • No logs yet"
+            return "\(entryLabel) • No logs yet\(healthTag)"
         }
 
         let updatedText: String
@@ -165,7 +166,7 @@ struct SummaryView: View {
         } else {
             updatedText = latestDate.formatted(.dateTime.month(.abbreviated).day())
         }
-        return "\(entryLabel) • Updated: \(updatedText)"
+        return "\(entryLabel) • Updated: \(updatedText)\(healthTag)"
     }
 
     private var emptyStateCard: some View {
