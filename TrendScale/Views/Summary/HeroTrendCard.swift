@@ -142,38 +142,42 @@ struct HeroTrendCard: View {
             Divider()
                 .overlay(AmoledPalette.hairline)
 
-            // 3 Bottom Stat Boxes: Moving Avg Trend (with algorithm tag), 10-Day Best, Net Change
-            HStack(spacing: 10) {
+            // 3 Bottom Stat Boxes: Moving Avg Trend (value + algorithm pill), 10-Day Best, Net Change
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 4) {
-                        Text("Moving Avg")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(AmoledPalette.secondaryText)
-                            .lineLimit(1)
-                        Text(smoothingMethod.shortName)
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(accent)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(accent.opacity(0.16), in: Capsule())
-                            .lineLimit(1)
-                    }
-
-                    Text(summary.currentTrendWeightKg.map { unit.format($0, includeUnit: true, decimals: 1) } ?? "—")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.white)
+                    Text("Moving Avg Trend")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(AmoledPalette.secondaryText)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.85)
+
+                    HStack(alignment: .center, spacing: 5) {
+                        Text(summary.currentTrendWeightKg.map { unit.format($0, includeUnit: true, decimals: 1) } ?? "—")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(accent)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+
+                        Text(smoothingMethod.shortName)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(AmoledPalette.secondaryText)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: 126, maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
                 .padding(.vertical, 8)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 9)
                 .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 metricCell(
                     label: "10-Day Best",
                     value: summary.tenDayBestKg.map { unit.format($0, includeUnit: true, decimals: 1) } ?? "—",
-                    valueColor: accent
+                    valueColor: .white
                 )
 
                 metricCell(
@@ -203,6 +207,7 @@ struct HeroTrendCard: View {
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(AmoledPalette.secondaryText)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
 
             Text(value)
                 .font(.subheadline.weight(.bold).monospacedDigit())
@@ -212,7 +217,7 @@ struct HeroTrendCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 8)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 9)
         .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

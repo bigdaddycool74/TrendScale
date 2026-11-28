@@ -392,15 +392,16 @@
   /* Logbook 5-Column Tabular & Sticky Collapsible Headers */
   .logbook-pinned-header {
     display: none;
-    grid-template-columns: 54px 1fr 72px 72px 26px;
+    grid-template-columns: 54px 1fr 68px 68px 36px;
     align-items: center; gap: 4px;
     padding: 8px 14px;
     background: #000;
     border-top: 1px solid var(--hairline);
     border-bottom: 1px solid var(--hairline);
-    font-size: 9.5px; font-weight: 800; letter-spacing: 0.7px;
+    font-size: 9.5px; font-weight: 800; letter-spacing: 0.6px;
     color: var(--text-muted);
     flex-shrink: 0; z-index: 28;
+    white-space: nowrap;
   }
   .logbook-pinned-header.visible { display: grid; }
   .sticky-month-bar {
@@ -414,7 +415,7 @@
   }
   .tabular-row {
     display: grid;
-    grid-template-columns: 54px 1fr 72px 72px 26px;
+    grid-template-columns: 54px 1fr 68px 68px 36px;
     align-items: center; gap: 4px;
     padding: 11px 14px;
     background: #000;
@@ -1406,19 +1407,19 @@ function renderSummary(p, s) {
         ${sparkHtml}
       </div>
       <div class="divider"></div>
-      <div class="metric-grid-3">
-        <div class="mini-tile">
-          <div class="mini-tile-label" style="display:flex;align-items:center;gap:4px">
-            <span>Moving Avg</span>
-            <span style="font-size:8px;font-weight:800;color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent);padding:1px 4px;border-radius:999px">${smName}</span>
+      <div style="display:grid;grid-template-columns:1.38fr 1fr 1fr;gap:8px">
+        <div class="mini-tile" style="padding:8px 9px">
+          <div class="mini-tile-label" style="white-space:nowrap">Moving Avg Trend</div>
+          <div style="display:flex;align-items:center;gap:5px">
+            <span class="mini-tile-val" style="color:var(--accent)">${formatWeight(s.latest.trendKg, u, true, 1)}</span>
+            <span style="font-size:9px;font-weight:600;color:var(--text-sec);background:rgba(255,255,255,0.08);padding:1.5px 5px;border-radius:5px;white-space:nowrap">${smName}</span>
           </div>
-          <div class="mini-tile-val">${formatWeight(s.latest.trendKg, u, true, 1)}</div>
         </div>
-        <div class="mini-tile">
+        <div class="mini-tile" style="padding:8px 9px">
           <div class="mini-tile-label">10-Day Best</div>
-          <div class="mini-tile-val" style="color:var(--accent)">${formatWeight(s.tenDayBestKg, u, true, 1)}</div>
+          <div class="mini-tile-val" style="color:#fff">${formatWeight(s.tenDayBestKg, u, true, 1)}</div>
         </div>
-        <div class="mini-tile">
+        <div class="mini-tile" style="padding:8px 9px">
           <div class="mini-tile-label">Net Change</div>
           <div class="mini-tile-val" style="color:${netFav ? 'var(--green)' : 'var(--red)'}">${formatDelta(s.netChangeKg, u, true, 1)}</div>
         </div>

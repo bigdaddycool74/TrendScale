@@ -252,22 +252,28 @@ struct LogbookView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text("DATE")
-                    .frame(width: 58, alignment: .leading)
+                    .lineLimit(1)
+                    .frame(width: 56, alignment: .leading)
 
                 Text("WEIGHT")
+                    .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .trailing)
 
                 Text("CHANGE")
-                    .frame(width: 78, alignment: .trailing)
+                    .lineLimit(1)
+                    .frame(width: 72, alignment: .trailing)
 
                 Text("TREND")
-                    .frame(width: 76, alignment: .trailing)
+                    .lineLimit(1)
+                    .frame(width: 72, alignment: .trailing)
 
                 Text("NOTE")
-                    .frame(width: 30, alignment: .center)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(width: 40, alignment: .center)
             }
             .font(.system(size: 10, weight: .bold))
-            .tracking(0.8)
+            .tracking(0.6)
             .foregroundStyle(AmoledPalette.mutedText)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
@@ -346,7 +352,7 @@ struct LogbookView: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(AmoledPalette.mutedText)
                 }
-                .frame(width: 58, alignment: .leading)
+                .frame(width: 56, alignment: .leading)
 
                 // 2. WEIGHT: tabular digits
                 Text(unit.format(entry.weightKg, includeUnit: true, decimals: 1))
@@ -371,7 +377,7 @@ struct LogbookView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
-                .frame(width: 78, alignment: .trailing)
+                .frame(width: 72, alignment: .trailing)
 
                 // 4. TREND: soft accent smoothed weight
                 Text(unit.format(trendKg, includeUnit: true, decimals: 1))
@@ -379,7 +385,7 @@ struct LogbookView: View {
                     .foregroundStyle(accent.opacity(0.92))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
-                    .frame(width: 76, alignment: .trailing)
+                    .frame(width: 72, alignment: .trailing)
 
                 // 5. NOTE: amber note icon ONLY when non-empty
                 Group {
@@ -392,7 +398,7 @@ struct LogbookView: View {
                             .frame(width: 12, height: 12)
                     }
                 }
-                .frame(width: 30, alignment: .center)
+                .frame(width: 40, alignment: .center)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
