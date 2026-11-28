@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 
 struct HeroTrendCard: View {
     let summary: TrendSummary
@@ -6,8 +7,31 @@ struct HeroTrendCard: View {
     let smoothingMethod: SmoothingMethod
     let accent: Color
 
+    /// Last 10 days of weigh-ins (or up to last 10 points if fewer days exist) for the compact sparkline.
+    private var sparklinePoints: [TrendPoint] {
+        let source = summary.activePoints.isEmpty ? summary.allPoints : summary.activePoints
+        guard let latestDate = source.last?.date else { return [] }
+        let tenDaysAgo = Calendar.current.date(byAdding: .day, value: -10, to: latestDate)
+            ?? latestDate.addingTimeInterval(-10 * 86400)
+        let recent = source.filter { $0.date >= tenDaysAgo }
+        if recent.count >= 2 {
+            return recent
+        }
+        return Array(source.suffix(10))
+    }
+
+    private var sparklineYDomain: ClosedRange<Double> {
+        let vals = sparklinePoints.flatMap { [
+            unit.chartValue(fromKg: $0.rawWeightKg),
+            unit.chartValue(fromKg: $0.trendWeightKg)
+        ] }
+        guard let lo = vals.min(), let hi = vals.max() else { return 0...1 }
+        let pad = max(0.25, (hi - lo) * 0.22)
+        return (lo - pad)...(hi + pad)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 15) {
             // Header row
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -17,7 +41,7 @@ struct HeroTrendCard: View {
                         .foregroundStyle(AmoledPalette.secondaryText)
 
                     Text(smoothingMethod.shortName)
-                        .font(.caption2)
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(accent)
                 }
 
@@ -33,50 +57,97 @@ struct HeroTrendCard: View {
                 }
             }
 
-            // Hero large moving average weight
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if let trendKg = summary.currentTrendWeightKg {
-                    Text(unit.format(trendKg, includeUnit: false, decimals: 1))
-                        .font(.system(size: 52, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .minimumScaleFactor(0.7)
-                        .lineLimit(1)
+            // Hero large moving average weight + borderless 10-day sparkline on the right
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let trendKg = summary.currentTrendWeightKg {
+                            Text(unit.format(trendKg, includeUnit: false, decimals: 1))
+                                .font(.system(size: 48, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .minimumScaleFactor(0.7)
+                                .lineLimit(1)
 
-                    if unit != .st {
-                        Text(unit.symbol)
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(accent)
+                            if unit != .st {
+                                Text(unit.symbol)
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(accent)
+                            }
+                        } else {
+                            Text("--.-")
+                                .font(.system(size: 48, weight: .bold, design: .rounded))
+                                .foregroundStyle(AmoledPalette.mutedText)
+                        }
                     }
-                } else {
-                    Text("--.-")
-                        .font(.system(size: 52, weight: .bold, design: .rounded))
-                        .foregroundStyle(AmoledPalette.mutedText)
+
+                    if let rawKg = summary.latestRawWeightKg, let trendKg = summary.currentTrendWeightKg {
+                        let delta = rawKg - trendKg
+                        let isFavorable = summary.isLosingGoal ? delta <= 0 : delta >= 0
+                        HStack(spacing: 4) {
+                            Text("vs Scale")
+                                .font(.caption2)
+                                .foregroundStyle(AmoledPalette.mutedText)
+                            Text(unit.formatDelta(delta, includeUnit: true, decimals: 1))
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber)
+                        }
+                    }
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
-                if let rawKg = summary.latestRawWeightKg, let trendKg = summary.currentTrendWeightKg {
-                    let delta = rawKg - trendKg
-                    let isFavorable = summary.isLosingGoal ? delta <= 0 : delta >= 0
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("vs Scale")
-                            .font(.caption2)
+                // Compact borderless 10-day sparkline
+                if sparklinePoints.count >= 2 {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Chart(sparklinePoints) { pt in
+                            AreaMark(
+                                x: .value("Date", pt.date),
+                                yStart: .value("Base", sparklineYDomain.lowerBound),
+                                yEnd: .value("Trend", unit.chartValue(fromKg: pt.trendWeightKg))
+                            )
+                            .interpolationMethod(.catmullRom)
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [accent.opacity(0.24), accent.opacity(0.0)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+
+                            PointMark(
+                                x: .value("Date", pt.date),
+                                y: .value("Raw", unit.chartValue(fromKg: pt.rawWeightKg))
+                            )
+                            .symbolSize(16)
+                            .foregroundStyle(Color.white.opacity(0.38))
+
+                            LineMark(
+                                x: .value("Date", pt.date),
+                                y: .value("Trend", unit.chartValue(fromKg: pt.trendWeightKg))
+                            )
+                            .interpolationMethod(.catmullRom)
+                            .foregroundStyle(accent)
+                            .lineStyle(StrokeStyle(lineWidth: 2.3, lineCap: .round))
+                        }
+                        .chartYScale(domain: sparklineYDomain)
+                        .chartXAxis(.hidden)
+                        .chartYAxis(.hidden)
+                        .chartLegend(.hidden)
+                        .frame(width: 118, height: 56)
+
+                        Text("10-DAY TREND")
+                            .font(.system(size: 8, weight: .bold))
+                            .tracking(0.8)
                             .foregroundStyle(AmoledPalette.mutedText)
-                        Text(unit.formatDelta(delta, includeUnit: true, decimals: 1))
-                            .font(.caption.weight(.bold).monospacedDigit())
-                            .foregroundStyle(isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
 
             Divider()
                 .overlay(AmoledPalette.hairline)
 
-            // 3 Metric Pills: Raw Latest, 10-Day Best, Net Change
+            // 3 Metric Pills: Latest Scale, 10-Day Best, Net Change
             HStack(spacing: 10) {
                 metricCell(
                     label: "Latest Scale",

@@ -564,9 +564,6 @@
       <!-- Main Scrollable Viewport -->
       <div class="content-scroll" id="mainContent"></div>
 
-      <!-- Floating Quick Log Button (shown on Summary) -->
-      <button class="fab" id="fabLogBtn" onclick="openLogSheet(null)">+ Log Weight</button>
-
       <!-- Bottom 4-Tab Bar -->
       <div class="tab-bar">
         <button class="tab-btn active" data-tab="summary" onclick="switchTab('summary')">
@@ -675,6 +672,19 @@
             </div>
             <div id="editProfileColorDots" style="display:grid;grid-template-columns:repeat(9,1fr);gap:6px"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- All Milestones Breakdown Sheet -->
+      <div class="sheet-backdrop" id="milestonesSheetBackdrop" onclick="if(event.target===this) closeMilestonesSheet()">
+        <div class="sheet">
+          <div class="sheet-grabber"></div>
+          <div class="sheet-nav">
+            <span style="width:44px"></span>
+            <span id="milestonesSheetTitle" style="font-weight:700;font-size:15px">Weight Loss Progress</span>
+            <button class="sheet-btn" style="color:var(--accent)" onclick="closeMilestonesSheet()">Done</button>
+          </div>
+          <div id="milestonesSheetBody"></div>
         </div>
       </div>
 
@@ -1127,7 +1137,6 @@ function render() {
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === state.tab);
   });
-  document.getElementById('fabLogBtn').style.display = state.tab === 'summary' ? 'flex' : 'none';
 
   renderHeader(p);
   const container = document.getElementById('mainContent');
@@ -1158,17 +1167,19 @@ function renderHeader(p) {
   const nav = document.getElementById('navHeader');
   if (state.tab === 'summary') {
     nav.innerHTML = `
-      <div class="nav-top-row">
-        <button class="profiles-pill-btn" onclick="toggleProfileMenu()">
+      <div class="nav-top-row" style="position:relative;min-height:36px">
+        <button class="profiles-pill-btn" onclick="toggleProfileMenu()" style="z-index:2">
           <span style="color:var(--accent)">👤</span>
           <span>${p.name}</span>
           <span style="font-size:10px;color:var(--text-sec)">▾</span>
         </button>
-        <div class="nav-actions">
+        <div style="position:absolute;left:50%;transform:translateX(-50%);font-size:15px;font-weight:800;color:#fff;white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis;pointer-events:none">
+          ${p.name}'s Summary
+        </div>
+        <div class="nav-actions" style="z-index:2">
           <button class="icon-btn primary" title="Log Weight" onclick="openLogSheet(null)">+</button>
         </div>
       </div>
-      <h1 class="nav-title">${p.name}'s Summary</h1>
     `;
     return;
   }
@@ -1255,7 +1266,41 @@ function renderSummary(p, s) {
   const vsFav = s.isLosing ? vsScale <= 0 : vsScale >= 0;
   const netFav = s.isLosing ? s.netChangeKg <= 0 : s.netChangeKg >= 0;
 
-  // 1. Hero Trend Card
+  // 1. Hero Trend Card with 10-Day Borderless Sparkline
+  const workingPts = s.activePts.length ? s.activePts : s.allPts;
+  const d10Cutoff = s.latest.ts - 10 * 86400000;
+  let sparkPts = workingPts.filter(pt => pt.ts >= d10Cutoff);
+  if (sparkPts.length < 2) sparkPts = workingPts.slice(-10);
+
+  let sparkHtml = '';
+  if (sparkPts.length >= 2) {
+    const sw = 114, sh = 54, padX = 4, padY = 6;
+    const ys = sparkPts.flatMap(pt => [pt.weightKg, pt.trendKg]);
+    const lo = Math.min(...ys), hi = Math.max(...ys);
+    const ySpan = Math.max(0.3, hi - lo);
+    const t0 = sparkPts[0].ts, tSpan = Math.max(1, sparkPts[sparkPts.length - 1].ts - t0);
+    const sx = ts => padX + ((ts - t0) / tSpan) * (sw - padX * 2);
+    const sy = kg => padY + (1 - (kg - lo) / ySpan) * (sh - padY * 2);
+    const pathD = sparkPts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${sx(pt.ts).toFixed(1)},${sy(pt.trendKg).toFixed(1)}`).join(' ');
+    const areaD = `${pathD} L${sx(sparkPts[sparkPts.length - 1].ts).toFixed(1)},${sh} L${sx(sparkPts[0].ts).toFixed(1)},${sh} Z`;
+    const dots = sparkPts.map(pt => `<circle cx="${sx(pt.ts).toFixed(1)}" cy="${sy(pt.weightKg).toFixed(1)}" r="2.1" fill="rgba(255,255,255,0.40)" />`).join('');
+    sparkHtml = `
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">
+        <svg width="${sw}" height="${sh}" viewBox="0 0 ${sw} ${sh}" style="overflow:visible">
+          <defs>
+            <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.28"/>
+              <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <path d="${areaD}" fill="url(#sparkGrad)" />
+          ${dots}
+          <path d="${pathD}" fill="none" stroke="var(--accent)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <div style="font-size:8px;font-weight:800;letter-spacing:0.8px;color:var(--text-muted)">10-DAY TREND</div>
+      </div>`;
+  }
+
   const hero = `
     <div class="card">
       <div class="hero-top">
@@ -1265,15 +1310,18 @@ function renderSummary(p, s) {
         </div>
         <span class="badge" style="background:var(--elevated);color:var(--text-sec)">${fmtDateShort(s.latest.date)}</span>
       </div>
-      <div class="hero-main-row">
+      <div class="hero-main-row" style="align-items:center">
         <div>
-          <span class="hero-weight">${formatWeight(s.latest.trendKg, u, false, 1)}</span>
-          ${u !== 'st' ? `<span class="hero-unit">${u}</span>` : ''}
+          <div>
+            <span class="hero-weight">${formatWeight(s.latest.trendKg, u, false, 1)}</span>
+            ${u !== 'st' ? `<span class="hero-unit">${u}</span>` : ''}
+          </div>
+          <div style="font-size:11px;margin-top:5px">
+            <span style="color:var(--text-muted)">vs Scale </span>
+            <span style="font-weight:700;color:${vsFav ? 'var(--green)' : 'var(--amber)'}">${formatDelta(vsScale, u, true, 1)}</span>
+          </div>
         </div>
-        <div class="delta-pill">
-          <div class="delta-pill-label">vs Scale</div>
-          <div class="delta-pill-val" style="color:${vsFav ? 'var(--green)' : 'var(--amber)'}">${formatDelta(vsScale, u, true, 1)}</div>
-        </div>
+        ${sparkHtml}
       </div>
       <div class="divider"></div>
       <div class="metric-grid-3">
@@ -1292,7 +1340,80 @@ function renderSummary(p, s) {
       </div>
     </div>`;
 
-  // 2. Weekly Rate Card
+  // 2. Radial Milestone Progress Card (Happy Scale 240° Open-Bottom Gauge)
+  const doneCount = s.milestones.filter(m => m.isCompleted).length;
+  const activeM = s.milestones.find(m => m.isCurrent) || s.milestones[s.milestones.length - 1];
+  const msTitle = s.isLosing ? 'Weight Loss Progress' : 'Goal Progress';
+  const celebHtml = s.isNewLow ? `
+    <div class="celebration">
+      <span style="font-size:18px">✨</span>
+      <div>
+        <div class="celebration-title">New All-Time ${s.isLosing ? 'Low' : 'Best'}!</div>
+        <div class="celebration-sub">Your trend just hit a fresh personal record.</div>
+      </div>
+    </div>` : '';
+
+  let msCard = '';
+  if (activeM) {
+    const allDone = doneCount === s.milestones.length;
+    const prog = allDone ? 1.0 : Math.max(0.02, Math.min(1.0, activeM.progress));
+    const remKg = Math.max(0, Math.abs(s.latest.trendKg - activeM.targetKg));
+    const gaugeCol = allDone ? 'var(--green)' : 'var(--accent)';
+    const R = 76, C = 2 * Math.PI * R;
+    const arcLen = C * (240 / 360);
+    const fillLen = arcLen * prog;
+
+    const beadsHtml = s.milestones.map((m, idx) => {
+      const seg = idx > 0 ? `<div style="flex:1;height:2.5px;background:${(m.isCompleted || m.isCurrent) ? 'var(--accent)' : 'rgba(255,255,255,0.12)'};opacity:${(m.isCompleted || m.isCurrent) ? 0.78 : 1}"></div>` : '';
+      let node = '';
+      if (m.isCompleted) {
+        node = `<div style="width:11px;height:11px;border-radius:50%;background:var(--accent);flex-shrink:0"></div>`;
+      } else if (m.isCurrent) {
+        node = `<div style="width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--accent);box-shadow:0 0 8px var(--accent);flex-shrink:0"></div>`;
+      } else {
+        node = `<div style="width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,0.18);flex-shrink:0"></div>`;
+      }
+      return seg + node;
+    }).join('');
+
+    msCard = `
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group"><span class="card-icon">🏁</span><span class="card-title">${msTitle}</span></div>
+          <button class="icon-btn" style="width:28px;height:28px;font-size:13px;color:var(--text-sec)" title="View All Milestones" onclick="openMilestonesSheet()">☰</button>
+        </div>
+        ${celebHtml}
+        <div style="position:relative;width:190px;height:176px;margin:0 auto 10px;display:flex;align-items:center;justify-content:center">
+          <svg width="190" height="190" viewBox="0 0 190 190" style="position:absolute;top:0;left:0;transform:rotate(150deg)">
+            <circle cx="95" cy="95" r="${R}" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="15" stroke-linecap="round" stroke-dasharray="${arcLen.toFixed(1)} ${C.toFixed(1)}" />
+            <circle cx="95" cy="95" r="${R}" fill="none" stroke="${gaugeCol}" stroke-width="15" stroke-linecap="round" stroke-dasharray="${fillLen.toFixed(1)} ${C.toFixed(1)}" style="filter:drop-shadow(0 0 6px ${gaugeCol})" />
+          </svg>
+          <div style="text-align:center;margin-top:8px;z-index:2">
+            <div style="font-size:10px;font-weight:800;letter-spacing:1.1px;color:${gaugeCol}">${allDone ? 'FINAL GOAL' : 'MILESTONE ' + activeM.index}</div>
+            <div style="font-size:28px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0">${formatWeight(activeM.targetKg, u)}</div>
+            <div style="font-size:10px;color:var(--text-sec)">${fmtDateMed(new Date())}</div>
+          </div>
+        </div>
+        <div style="background:var(--elevated);border-radius:14px;overflow:hidden;margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 13px;border-bottom:1px solid var(--hairline)">
+            <span style="font-size:13px;font-weight:800;font-variant-numeric:tabular-nums">${formatWeight(s.latest.trendKg, u)}</span>
+            <span style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--text-muted)">TREND</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 13px;border-bottom:1px solid var(--hairline)">
+            <span style="font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;color:${gaugeCol}">${Math.round(prog * 100)}%</span>
+            <span style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--text-muted)">COMPLETE</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 13px">
+            <span style="font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;color:${allDone ? 'var(--green)' : '#fff'}">${allDone ? 'Goal Met!' : formatWeight(remKg, u)}</span>
+            <span style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--text-muted)">TO GO</span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;padding:4px 4px 6px">${beadsHtml}</div>
+        <div style="text-align:center;font-size:10px;font-weight:800;letter-spacing:0.9px;color:var(--text-sec)">${doneCount} OF ${s.milestones.length} MILESTONES COMPLETED</div>
+      </div>`;
+  }
+
+  // 3. Weekly Rate Card
   const r7Fav = s.rate7d != null && (s.isLosing ? s.rate7d <= 0 : s.rate7d >= 0);
   const r30Fav = s.rate30d != null && (s.isLosing ? s.rate30d <= 0 : s.rate30d >= 0);
   const rateCard = `
@@ -1313,52 +1434,6 @@ function renderSummary(p, s) {
           <div class="mini-tile-sub">Trailing 30d trend</div>
         </div>
       </div>
-    </div>`;
-
-  // 3. Milestones Card
-  const doneCount = s.milestones.filter(m => m.isCompleted).length;
-  let visibleMs = s.milestones;
-  if (!state.showAllMilestones && s.milestones.length > 4) {
-    const ci = s.milestones.findIndex(m => m.isCurrent);
-    const st = ci >= 0 ? Math.max(0, ci - 1) : 0;
-    visibleMs = s.milestones.slice(st, st + 4);
-  }
-  const celebHtml = s.isNewLow ? `
-    <div class="celebration">
-      <span style="font-size:20px">✨</span>
-      <div>
-        <div class="celebration-title">New All-Time ${s.isLosing ? 'Low' : 'Best'}!</div>
-        <div class="celebration-sub">Your trend just hit a fresh personal record. Keep going!</div>
-      </div>
-    </div>` : '';
-  const msRows = visibleMs.map(m => {
-    const pct = Math.round(m.progress * 100);
-    const barCol = m.isCompleted ? 'var(--green)' : 'var(--accent)';
-    const rightFoot = m.isCompleted && m.completedDate
-      ? `<span style="color:var(--green)">Reached ${fmtDateShort(m.completedDate)}</span>`
-      : (m.isCurrent ? `<span style="color:var(--accent)">${formatWeight(Math.abs(s.latest.trendKg - m.targetKg), u, true, 1)} to go</span>` : '');
-    return `
-      <div class="milestone-item ${m.isCurrent ? 'active' : ''}">
-        <div class="milestone-row">
-          <span style="font-weight:700;color:${m.isCurrent ? '#fff' : 'var(--text-sec)'}">
-            ${m.isCompleted ? '✓' : (m.isCurrent ? '◎' : '○')} Milestone ${m.index}
-            ${m.isCurrent ? `<span class="badge" style="background:var(--accent);color:#000;margin-left:4px;font-size:9px">ACTIVE</span>` : ''}
-          </span>
-          <span style="font-weight:800;font-variant-numeric:tabular-nums;color:${m.isCompleted ? 'var(--green)' : '#fff'}">${formatWeight(m.targetKg, u)}</span>
-        </div>
-        <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:${barCol}"></div></div>
-        <div class="milestone-foot"><span>${pct}%</span>${rightFoot}</div>
-      </div>`;
-  }).join('');
-  const msCard = `
-    <div class="card">
-      <div class="card-header">
-        <div class="card-title-group"><span class="card-icon">🏁</span><span class="card-title">Milestones</span></div>
-        <span class="badge">${doneCount}/${s.milestones.length} Done</span>
-      </div>
-      ${celebHtml}
-      ${msRows}
-      ${s.milestones.length > 4 ? `<button class="soft-btn" onclick="state.showAllMilestones=!state.showAllMilestones;render()">${state.showAllMilestones ? 'Show Focused View ▲' : 'Show All ' + s.milestones.length + ' Milestones ▼'}</button>` : ''}
     </div>`;
 
   // 4. Predictions Card (Deluxe)
@@ -1504,8 +1579,36 @@ function renderSummary(p, s) {
       ${state.showBMIThresholds ? `<div class="bmi-table">${threshRows}</div>` : ''}
     </div>`;
 
-  return hero + rateCard + msCard + predCard + bmiCard;
+  return hero + msCard + rateCard + predCard + bmiCard;
 }
+
+function openMilestonesSheet() {
+  const p = activeProfile();
+  const s = analyze(p);
+  const u = p.unit;
+  document.getElementById('milestonesSheetTitle').textContent = s.isLosing ? 'Weight Loss Progress' : 'Goal Progress';
+  document.getElementById('milestonesSheetBody').innerHTML = s.milestones.map(m => {
+    const pct = Math.round(m.progress * 100);
+    const barCol = m.isCompleted ? 'var(--green)' : 'var(--accent)';
+    const rightFoot = m.isCompleted && m.completedDate
+      ? `<span style="color:var(--green)">Reached ${fmtDateShort(m.completedDate)}</span>`
+      : (m.isCurrent && s.latest ? `<span style="color:var(--accent)">${formatWeight(Math.abs(s.latest.trendKg - m.targetKg), u, true, 1)} to go</span>` : '');
+    return `
+      <div class="milestone-item ${m.isCurrent ? 'active' : ''}">
+        <div class="milestone-row">
+          <span style="font-weight:700;color:${m.isCurrent ? '#fff' : 'var(--text-sec)'}">
+            ${m.isCompleted ? '✓' : (m.isCurrent ? '◎' : '○')} Milestone ${m.index}
+            ${m.isCurrent ? `<span class="badge" style="background:var(--accent);color:#000;margin-left:4px;font-size:9px">ACTIVE</span>` : ''}
+          </span>
+          <span style="font-weight:800;font-variant-numeric:tabular-nums;color:${m.isCompleted ? 'var(--green)' : '#fff'}">${formatWeight(m.targetKg, u)}</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:${barCol}"></div></div>
+        <div class="milestone-foot"><span>${pct}%</span>${rightFoot}</div>
+      </div>`;
+  }).join('');
+  document.getElementById('milestonesSheetBackdrop').classList.add('open');
+}
+function closeMilestonesSheet() { document.getElementById('milestonesSheetBackdrop').classList.remove('open'); }
 
 // ==================== TAB 2: CHARTS ====================
 function getFilteredChartPoints(s) {

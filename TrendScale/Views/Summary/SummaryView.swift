@@ -22,6 +22,7 @@ struct SummaryView: View {
                         emptyStateCard
                     }
 
+                    // 1. Moving Average Trend Hero Card (with 10-Day Sparkline)
                     HeroTrendCard(
                         summary: summary,
                         unit: unit,
@@ -29,18 +30,21 @@ struct SummaryView: View {
                         accent: accent
                     )
 
-                    WeeklyRateCard(
-                        summary: summary,
-                        unit: unit,
-                        accent: accent
-                    )
-
+                    // 2. Radial Milestone Progress Card
                     MilestonesCard(
                         summary: summary,
                         unit: unit,
                         accent: accent
                     )
 
+                    // 3. Weekly Rate Card
+                    WeeklyRateCard(
+                        summary: summary,
+                        unit: unit,
+                        accent: accent
+                    )
+
+                    // 4. Predictions Card (ETAs / Date Sim / Commit)
                     PredictionsCard(
                         profile: profile,
                         summary: summary,
@@ -48,6 +52,7 @@ struct SummaryView: View {
                         accent: accent
                     )
 
+                    // 5. BMI Spectrum Card
                     BMICard(
                         profile: profile,
                         summary: summary,
@@ -56,41 +61,33 @@ struct SummaryView: View {
                     )
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 96)
+                .padding(.top, 10)
+                .padding(.bottom, 90)
             }
             .background(AmoledPalette.background.ignoresSafeArea())
-            .overlay(alignment: .bottomTrailing) {
-                // Floating Quick "+ Log Weight" pill button
-                Button(action: onLogWeightTap) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus")
-                            .font(.subheadline.weight(.bold))
-                        Text("Log Weight")
-                            .font(.subheadline.weight(.bold))
-                    }
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 14)
-                    .background(accent, in: Capsule())
-                    .shadow(color: accent.opacity(0.45), radius: 12, x: 0, y: 6)
-                }
-                .padding(.trailing, 20)
-                .padding(.bottom, 16)
-            }
-            .navigationTitle("\(profile.name)'s Summary")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     profileSwitcherMenu
                 }
 
+                ToolbarItem(placement: .principal) {
+                    Text("\(profile.name)'s Summary")
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: onLogWeightTap) {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(accent)
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(width: 30, height: 30)
+                            .background(accent, in: Circle())
                     }
+                    .accessibilityLabel("Log Weight")
                 }
             }
         }
@@ -120,21 +117,21 @@ struct SummaryView: View {
                 Label("View All Profiles...", systemImage: "person.2.fill")
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: "person.crop.circle.fill")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(accent)
 
                 Text(profile.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
 
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(AmoledPalette.secondaryText)
             }
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(
                 Capsule()
@@ -217,7 +214,7 @@ struct SummaryView: View {
 #Preview {
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
     let container = try! ModelContainer(for: UserProfile.self, WeightEntry.self, configurations: config)
-    let profile = UserProfile(name: "Alex", goalWeightKg: 78.0)
+    let profile = UserProfile(name: "Fadi", goalWeightKg: 78.0)
     container.mainContext.insert(profile)
     SampleDataSeeder.seedSampleEntries(for: profile, context: container.mainContext)
     let summary = TrendEngine.analyze(profile: profile)
