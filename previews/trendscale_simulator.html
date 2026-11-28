@@ -389,26 +389,54 @@
   }
   .switch.on::after { transform: translateX(14px); }
 
-  /* Logbook */
-  .month-header {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 8px 4px 6px; font-size: 11px; font-weight: 800;
-    color: var(--text-sec); text-transform: uppercase; letter-spacing: 0.5px;
+  /* Logbook 5-Column Tabular & Sticky Collapsible Headers */
+  .logbook-pinned-header {
+    display: none;
+    grid-template-columns: 54px 1fr 72px 72px 26px;
+    align-items: center; gap: 4px;
+    padding: 8px 14px;
+    background: #000;
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
+    font-size: 9.5px; font-weight: 800; letter-spacing: 0.7px;
+    color: var(--text-muted);
+    flex-shrink: 0; z-index: 28;
   }
-  .log-row {
-    display: flex; align-items: center; gap: 11px;
-    padding: 10px 12px; background: var(--card);
-    border-bottom: 1px solid var(--hairline); cursor: pointer;
+  .logbook-pinned-header.visible { display: grid; }
+  .sticky-month-bar {
+    position: sticky; top: 0; z-index: 10;
+    width: 100%; border: none;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 14px;
+    background: var(--elevated);
+    border-bottom: 1px solid var(--hairline);
+    color: #fff; cursor: pointer; text-align: left;
   }
-  .log-row:first-of-type { border-radius: 16px 16px 0 0; }
-  .log-row:last-of-type { border-radius: 0 0 16px 16px; border-bottom: none; }
-  .log-row:only-of-type { border-radius: 16px; }
-  .date-badge {
-    width: 38px; height: 40px; border-radius: 10px; background: var(--elevated);
-    display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0;
+  .tabular-row {
+    display: grid;
+    grid-template-columns: 54px 1fr 72px 72px 26px;
+    align-items: center; gap: 4px;
+    padding: 11px 14px;
+    background: #000;
+    border-bottom: 1px solid var(--hairline);
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
   }
-  .date-badge-day { font-size: 15px; font-weight: 800; line-height: 1.05; }
-  .date-badge-dow { font-size: 9px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+  .tabular-row:active { background: var(--card); }
+  .logbook-menu-dropdown {
+    position: absolute; top: 90px; right: 16px; width: 235px; z-index: 46;
+    background: rgba(24,26,32,0.97); backdrop-filter: blur(20px);
+    border: 1px solid rgba(255,255,255,0.13); border-radius: 15px;
+    box-shadow: 0 18px 44px rgba(0,0,0,0.82); overflow: hidden;
+    display: none;
+  }
+  .logbook-menu-dropdown.open { display: block; }
+  .badge-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 14px; }
+  .ach-card {
+    background: var(--card); border: 1px solid var(--hairline);
+    border-radius: 15px; padding: 11px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .ach-card.locked { opacity: 0.65; }
   .log-del-btn {
     border: none; background: rgba(239,68,68,0.14); color: var(--red);
     border-radius: 8px; padding: 5px 8px; font-size: 11px; font-weight: 700; cursor: pointer;
@@ -580,9 +608,19 @@
       <!-- Dynamic Nav Header -->
       <div class="nav-header" id="navHeader"></div>
 
-      <!-- Native-style Profile Switcher Dropdown -->
-      <div class="profiles-dropdown-backdrop" id="profileMenuBackdrop" onclick="closeProfileMenu()"></div>
+      <!-- Fixed Pinned 5-Column Logbook Header (visible on Logbook tab) -->
+      <div class="logbook-pinned-header" id="logbookPinnedHeader">
+        <span>DATE</span>
+        <span style="text-align:right">WEIGHT</span>
+        <span style="text-align:right">CHANGE</span>
+        <span style="text-align:right">TREND</span>
+        <span style="text-align:center">NOTE</span>
+      </div>
+
+      <!-- Native-style Profile Switcher Dropdown & Logbook ••• Menu -->
+      <div class="profiles-dropdown-backdrop" id="profileMenuBackdrop" onclick="closeProfileMenu();closeLogbookMenu()"></div>
       <div class="profiles-dropdown" id="profileDropdownMenu"></div>
+      <div class="logbook-menu-dropdown" id="logbookMenuDropdown"></div>
 
       <!-- Main Scrollable Viewport -->
       <div class="content-scroll" id="mainContent"></div>
@@ -617,6 +655,7 @@
             <div class="eyebrow" id="logSheetEyebrow">NEW WEIGH-IN</div>
             <div id="wheelLiveReadout" style="font-size:36px;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums;margin-top:2px">81.4 kg</div>
           </div>
+          <div id="entryDetailTrendBanner" class="card" style="display:none;padding:11px 13px;margin-bottom:10px"></div>
           <div class="card" style="padding:12px">
             <div style="font-size:11px;font-weight:700;color:var(--text-sec);margin-bottom:8px">Scale Weight (Scroll or Tap)</div>
             <div class="wheel-container" id="wheelContainer"></div>
@@ -695,6 +734,19 @@
             </div>
             <div id="editProfileColorDots" style="display:grid;grid-template-columns:repeat(9,1fr);gap:6px"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- Achievements & Badges Sheet -->
+      <div class="sheet-backdrop" id="achievementsBackdrop" onclick="if(event.target===this) closeAchievementsSheet()">
+        <div class="sheet">
+          <div class="sheet-grabber"></div>
+          <div class="sheet-nav">
+            <span style="width:44px"></span>
+            <span style="font-weight:700;font-size:15px">Achievements</span>
+            <button class="sheet-btn" style="color:var(--accent)" onclick="closeAchievementsSheet()">Done</button>
+          </div>
+          <div id="achievementsSheetBody"></div>
         </div>
       </div>
 
@@ -814,6 +866,9 @@ const state = {
   showReferenceLines: true,
   scrubIndex: null,
   editingEntryId: null,
+  editingEntryTrendKg: null,
+  showAllSameDay: false,
+  collapsedMonths: {},
   expandedSettings: {},
   editingProfileId: null,
   editProfileThemeDraft: 'sapphire',
@@ -1163,7 +1218,12 @@ function render() {
   });
 
   renderHeader(p);
+  const pinnedHdr = document.getElementById('logbookPinnedHeader');
   const container = document.getElementById('mainContent');
+  const isLogbookTab = state.tab === 'logbook' && p.entries.length > 0;
+  pinnedHdr.classList.toggle('visible', isLogbookTab);
+  container.style.padding = isLogbookTab ? '0 0 92px' : '4px 14px 96px';
+
   if (state.tab === 'summary') container.innerHTML = renderSummary(p, s);
   else if (state.tab === 'charts') {
     container.innerHTML = renderCharts(p, s);
@@ -1212,8 +1272,8 @@ function renderHeader(p) {
   let actions = `<button class="icon-btn primary" title="Log Weight" onclick="openLogSheet(null)">+</button>`;
   if (state.tab === 'logbook') {
     actions = `
-      <button class="icon-btn" title="Export CSV" onclick="exportCSV()">⇪</button>
-      <button class="icon-btn" title="Import CSV" onclick="openCSVSheet()">⇩</button>
+      <button class="icon-btn" style="color:var(--amber)" title="Achievements & Badges" onclick="openAchievementsSheet()">🏆</button>
+      <button class="icon-btn" style="color:var(--text-sec)" title="Logbook Options" onclick="toggleLogbookMenu()">•••</button>
       <button class="icon-btn primary" title="Log Weight" onclick="openLogSheet(null)">+</button>
     `;
   } else if (state.tab === 'settings') {
@@ -2099,72 +2159,196 @@ function drawChart(p, s) {
   canvas.onpointerup = () => { dragging = false; };
 }
 
-// ==================== TAB 3: LOGBOOK ====================
+// ==================== TAB 3: 5-COLUMN LOGBOOK & ACHIEVEMENTS ====================
+function toggleLogbookMenu() {
+  const m = document.getElementById('logbookMenuDropdown');
+  if (m.classList.contains('open')) { closeLogbookMenu(); return; }
+  m.innerHTML = `
+    <button class="pdrop-item" onclick="state.showAllSameDay=!state.showAllSameDay;closeLogbookMenu();render()">
+      <span style="font-size:12px;font-weight:700">${state.showAllSameDay ? 'Consolidate to 1 Entry / Day' : 'Show All Same-Day Weigh-Ins'}</span>
+      <span>${state.showAllSameDay ? '✓' : ''}</span>
+    </button>
+    <div class="pdrop-divider"></div>
+    <button class="pdrop-item" onclick="closeLogbookMenu();exportCSV()"><span style="font-size:12px;font-weight:700">Export CSV</span><span>⇪</span></button>
+    <button class="pdrop-item" onclick="closeLogbookMenu();openCSVSheet()"><span style="font-size:12px;font-weight:700">Import CSV</span><span>⇩</span></button>
+    <div class="pdrop-divider"></div>
+    <button class="pdrop-item" onclick="state.collapsedMonths={};closeLogbookMenu();render()"><span style="font-size:12px;font-weight:700">Expand All Months</span><span>▾</span></button>
+  `;
+  m.classList.add('open');
+  document.getElementById('profileMenuBackdrop').classList.add('open');
+}
+function closeLogbookMenu() {
+  document.getElementById('logbookMenuDropdown').classList.remove('open');
+}
+function toggleMonthCollapse(key) {
+  state.collapsedMonths[key] = !state.collapsedMonths[key];
+  render();
+}
+
 function renderLogbook(p, s) {
   const u = p.unit;
   const trendMap = {};
   s.allPts.forEach(pt => trendMap[pt.id] = pt.trendKg);
-  const sortedDesc = [...p.entries].sort((a, b) => new Date(b.date) - new Date(a.date));
 
-  if (!sortedDesc.length) {
-    return `<div class="card" style="text-align:center;padding:30px">
+  if (!p.entries.length) {
+    return `<div class="card" style="text-align:center;padding:30px;margin:14px">
       <div style="font-size:15px;font-weight:700;margin-bottom:6px">Logbook is Empty</div>
       <div style="font-size:12px;color:var(--text-sec);margin-bottom:14px">Add a weigh-in or import Fasty / Happy Scale CSV history.</div>
       <button class="soft-btn" onclick="openCSVSheet()">Import CSV</button>
     </div>`;
   }
 
+  // Default to 1 consolidated entry per calendar day (earliest morning weigh-in)
+  let visible = [...p.entries];
+  if (!state.showAllSameDay) {
+    const byDay = new Map();
+    visible.forEach(e => {
+      const dayKey = new Date(e.date).toDateString();
+      const prev = byDay.get(dayKey);
+      if (!prev || new Date(e.date) < new Date(prev.date)) byDay.set(dayKey, e);
+    });
+    visible = [...byDay.values()];
+  }
+  visible.sort((a, b) => new Date(b.date) - new Date(a.date));
+
   const groups = new Map();
-  sortedDesc.forEach(e => {
+  visible.forEach(e => {
     const d = new Date(e.date);
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const title = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-    if (!groups.has(key)) groups.set(key, { title, items: [] });
+    const title = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }).toUpperCase();
+    if (!groups.has(key)) groups.set(key, { key, title, items: [] });
     groups.get(key).items.push(e);
   });
 
-  let html = `<div style="display:flex;gap:8px;margin-bottom:10px">
-    <button class="soft-btn" onclick="exportCSV()">⇪ One-Tap CSV Export</button>
-    <button class="soft-btn" onclick="openCSVSheet()">⇩ Import Fasty / Happy Scale</button>
-  </div>`;
-
+  let html = '';
   for (const [, g] of groups) {
+    const isCollapsed = !!state.collapsedMonths[g.key];
     const newest = g.items[0], oldest = g.items[g.items.length - 1];
     const mChg = g.items.length > 1 ? ((trendMap[newest.id] || newest.weightKg) - (trendMap[oldest.id] || oldest.weightKg)) : null;
     const mFav = mChg != null && (s.isLosing ? mChg <= 0 : mChg >= 0);
 
-    html += `<div class="month-header">
-      <span>${g.title}</span>
-      <span>${mChg != null ? `<span style="color:${mFav?'var(--green)':'var(--red)'};margin-right:6px">${formatDelta(mChg, u)}</span>` : ''}(${g.items.length})</span>
-    </div><div style="margin-bottom:12px">`;
+    html += `
+      <button class="sticky-month-bar" onclick="toggleMonthCollapse('${g.key}')">
+        <span style="font-size:11px;font-weight:800;letter-spacing:0.6px">
+          ${g.title} <span style="color:var(--accent);margin-left:3px">${isCollapsed ? '▸' : '▾'}</span>
+        </span>
+        <span style="font-size:11px;font-weight:700;font-variant-numeric:tabular-nums">
+          ${mChg != null ? `<span style="color:${mFav?'var(--green)':'var(--red)'}">${formatDelta(mChg, u)}</span> <span style="color:var(--text-muted)">•</span> ` : ''}
+          <span style="color:var(--text-sec)">${g.items.length} ${g.items.length === 1 ? 'log' : 'logs'}</span>
+        </span>
+      </button>`;
 
-    g.items.forEach(e => {
-      const d = new Date(e.date);
-      const tKg = trendMap[e.id] ?? e.weightKg;
-      const dKg = e.weightKg - tKg;
-      const fav = s.isLosing ? dKg <= 0 : dKg >= 0;
-      const timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-      html += `
-        <div class="log-row" onclick="openLogSheet('${e.id}')">
-          <div class="date-badge">
-            <span class="date-badge-day">${d.getDate()}</span>
-            <span class="date-badge-dow">${d.toLocaleDateString('en-US', { weekday: 'short' })}</span>
-          </div>
-          <div style="flex:1;min-width:0">
-            <div style="display:flex;align-items:center;gap:6px">
-              <span style="font-size:14px;font-weight:800;font-variant-numeric:tabular-nums">${formatWeight(e.weightKg, u)}</span>
-              <span class="badge ${fav ? 'green' : 'amber'}" style="font-size:9px;padding:2px 6px">${formatDelta(dKg, u)}</span>
-            </div>
-            <div style="font-size:11px;color:var(--accent);margin-top:2px">Trend ${formatWeight(tKg, u)} <span style="color:var(--text-muted)">• ${timeStr}</span></div>
-            ${e.note ? `<div style="font-size:11px;color:var(--text-sec);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${e.note}</div>` : ''}
-          </div>
-          <button class="log-del-btn" onclick="event.stopPropagation();deleteEntryById('${e.id}')">✕</button>
-        </div>`;
-    });
-    html += `</div>`;
+    if (!isCollapsed) {
+      g.items.forEach(e => {
+        const d = new Date(e.date);
+        const dayNum = String(d.getDate()).padStart(2, '0');
+        const dow = d.toLocaleDateString('en-US', { weekday: 'short' });
+        const tKg = trendMap[e.id] ?? e.weightKg;
+        const dKg = e.weightKg - tKg;
+        const fav = s.isLosing ? dKg <= 0 : dKg >= 0;
+        const cleanNote = (e.note || '').trim().startsWith('Synced via ') ? '' : (e.note || '').trim();
+        html += `
+          <div class="tabular-row" onclick="openLogSheet('${e.id}')">
+            <div><span style="font-size:13px;font-weight:800">${dayNum}</span> <span style="font-size:10px;color:var(--text-muted);font-weight:600">${dow}</span></div>
+            <div style="text-align:right;font-size:13px;font-weight:800">${formatWeight(e.weightKg, u)}</div>
+            <div style="text-align:right"><span class="badge ${fav ? 'green' : 'red'}" style="font-size:10px;padding:2px 6px">${formatDelta(dKg, u)}</span></div>
+            <div style="text-align:right;font-size:13px;font-weight:700;color:var(--accent)">${formatWeight(tKg, u)}</div>
+            <div style="text-align:center;font-size:12px;color:var(--amber)">${cleanNote ? '📝' : ''}</div>
+          </div>`;
+      });
+    }
   }
   return html;
 }
+
+function evaluateAchievements(p, s) {
+  const u = p.unit;
+  const pts = s.activePts.length ? s.activePts : s.allPts;
+  const startKg = s.startKg ?? (pts[0]?.weightKg || p.goalWeightKg);
+  const goalKg = Number(p.goalWeightKg);
+  const bestLoss = pts.length ? Math.max(0, ...pts.map(pt => Math.max(startKg - pt.trendKg, startKg - pt.weightKg))) : 0;
+
+  // Daily streaks
+  const dayNums = [...new Set(p.entries.map(e => {
+    const d = new Date(e.date);
+    return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
+  }))].sort((a, b) => a - b);
+  let longest = dayNums.length ? 1 : 0, run = 1, d7 = null, d30 = null;
+  for (let i = 1; i < dayNums.length; i++) {
+    run = (dayNums[i] - dayNums[i - 1] === 1) ? run + 1 : 1;
+    if (run > longest) longest = run;
+    if (run === 7 && !d7) d7 = new Date(dayNums[i] * 86400000);
+    if (run === 30 && !d30) d30 = new Date(dayNums[i] * 86400000);
+  }
+  const sortedEntries = [...p.entries].sort((a, b) => new Date(a.date) - new Date(b.date));
+
+  const badges = [];
+  [[1,'First 1 kg Lost','🔥','#38BDF8'],[5,'First 5 kg Lost','⭐','#22C55E'],[10,'First 10 kg Lost','🏅','#F59E0B'],[15,'First 15 kg Lost','👑','#A855F7'],[20,'First 20 kg Lost','🏆','#FB7185']].forEach(([kg, title, icon, col]) => {
+    const uPt = pts.find(pt => (startKg - pt.trendKg) >= kg || (startKg - pt.weightKg) >= kg);
+    badges.push({ cat: 'Weight Loss Milestones', title, icon, col, unlocked: !!uPt, date: uPt?.date, prog: Math.min(1, bestLoss / kg), remText: `${formatWeight(Math.max(0, kg - bestLoss), u)} more to unlock` });
+  });
+  badges.push({ cat: 'Consistency Streaks', title: '7-Day Logging Streak', icon: '📅', col: '#06B6D4', unlocked: !!d7, date: d7, prog: Math.min(1, longest / 7), remText: `${Math.max(1, 7 - longest)} more day(s) to unlock` });
+  badges.push({ cat: 'Consistency Streaks', title: '30-Day Logging Streak', icon: '⚡', col: '#F97316', unlocked: !!d30, date: d30, prog: Math.min(1, longest / 30), remText: `${Math.max(1, 30 - longest)} more day(s) to unlock` });
+  badges.push({ cat: 'Consistency Streaks', title: '100 Total Weigh-Ins', icon: '💯', col: '#10B981', unlocked: sortedEntries.length >= 100, date: sortedEntries[99]?.date, prog: Math.min(1, sortedEntries.length / 100), remText: `${Math.max(1, 100 - sortedEntries.length)} more weigh-ins` });
+
+  const firstM = s.milestones[0];
+  const span = Math.abs(startKg - goalKg);
+  const halfTarget = startKg + (goalKg - startKg) * 0.5;
+  const halfPt = span >= 0.2 ? pts.find(pt => s.isLosing ? pt.trendKg <= halfTarget : pt.trendKg >= halfTarget) : null;
+  const goalPt = span >= 0.2 ? pts.find(pt => s.isLosing ? pt.trendKg <= goalKg : pt.trendKg >= goalKg) : null;
+  const curKg = s.latest ? s.latest.trendKg : startKg;
+  badges.push({ cat: 'Trend & Goal Badges', title: 'First Milestone Reached', icon: '🏁', col: 'var(--accent)', unlocked: !!(firstM && firstM.isCompleted), date: firstM?.completedDate, prog: firstM ? firstM.progress : 0, remText: firstM ? `${formatWeight(Math.max(0, Math.abs(curKg - firstM.targetKg)), u)} more` : 'Set goal' });
+  badges.push({ cat: 'Trend & Goal Badges', title: 'Halfway to Goal', icon: '📉', col: '#8B5CF6', unlocked: !!halfPt, date: halfPt?.date, prog: span ? Math.min(1, Math.abs(startKg - curKg) / (span * 0.5)) : 0, remText: `${formatWeight(Math.max(0, Math.abs(curKg - halfTarget)), u)} more to unlock` });
+  badges.push({ cat: 'Trend & Goal Badges', title: 'Goal Weight Achieved', icon: '✅', col: '#22C55E', unlocked: !!goalPt, date: goalPt?.date, prog: span ? Math.min(1, Math.abs(startKg - curKg) / span) : 0, remText: `${formatWeight(Math.max(0, Math.abs(curKg - goalKg)), u)} more to unlock` });
+  badges.push({ cat: 'Trend & Goal Badges', title: '4-Week Downward Trend', icon: '✨', col: '#F59E0B', unlocked: pts.length >= 28 && (s.isLosing ? curKg < startKg - 1.0 : curKg > startKg + 1.0), date: pts[Math.min(pts.length - 1, 28)]?.date, prog: Math.min(1, pts.length / 28), remText: 'Keep trending weekly' });
+
+  return { badges, longest, total: sortedEntries.length };
+}
+
+function openAchievementsSheet() {
+  const p = activeProfile();
+  const s = analyze(p);
+  const res = evaluateAchievements(p, s);
+  const unlockedCount = res.badges.filter(b => b.unlocked).length;
+  const pct = Math.round((unlockedCount / res.badges.length) * 100);
+
+  let html = `
+    <div class="card" style="padding:14px">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
+        <div style="width:52px;height:52px;border-radius:50%;background:rgba(245,158,11,0.2);display:flex;align-items:center;justify-content:center;font-size:26px">🏆</div>
+        <div>
+          <div style="font-size:17px;font-weight:800">${unlockedCount} of ${res.badges.length} Badges</div>
+          <div style="font-size:11px;color:var(--text-sec)">${pct}% unlocked • Best streak ${res.longest}d • ${res.total} logs</div>
+        </div>
+      </div>
+      <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:linear-gradient(90deg,var(--accent),var(--amber))"></div></div>
+    </div>`;
+
+  ['Weight Loss Milestones', 'Consistency Streaks', 'Trend & Goal Badges'].forEach(cat => {
+    const items = res.badges.filter(b => b.cat === cat);
+    const done = items.filter(b => b.unlocked).length;
+    html += `<div style="display:flex;justify-content:space-between;font-size:10px;font-weight:800;letter-spacing:0.8px;color:var(--text-sec);text-transform:uppercase;margin:8px 2px 6px">
+      <span>${cat}</span><span style="color:var(--accent)">${done}/${items.length}</span>
+    </div><div class="badge-grid">`;
+    items.forEach(b => {
+      html += `
+        <div class="ach-card ${b.unlocked ? '' : 'locked'}" style="border-color:${b.unlocked ? b.col + '66' : 'var(--hairline)'}">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span style="font-size:20px;filter:${b.unlocked ? 'none' : 'grayscale(1)'}">${b.icon}</span>
+            <span style="font-size:11px;color:${b.unlocked ? b.col : 'var(--text-muted)'}">${b.unlocked ? '✓' : '🔒'}</span>
+          </div>
+          <div style="font-size:12px;font-weight:800;color:${b.unlocked ? '#fff' : 'var(--text-sec)'}">${b.title}</div>
+          <div style="font-size:10px;color:${b.unlocked ? b.col : 'var(--text-muted)'}">${b.unlocked ? (b.date ? 'Unlocked ' + fmtDateShort(b.date) : 'Unlocked') : b.remText}</div>
+          ${!b.unlocked ? `<div class="progress-track" style="height:4px"><div class="progress-fill" style="width:${Math.round(b.prog*100)}%;background:${b.col}"></div></div>` : ''}
+        </div>`;
+    });
+    html += `</div>`;
+  });
+
+  document.getElementById('achievementsSheetBody').innerHTML = html;
+  document.getElementById('achievementsBackdrop').classList.add('open');
+}
+function closeAchievementsSheet() { document.getElementById('achievementsBackdrop').classList.remove('open'); }
 
 // ==================== TAB 4: COLLAPSIBLE SETTINGS ====================
 function toggleSettingsSection(key) {
@@ -2437,8 +2621,11 @@ function openLogSheet(entryId) {
   state.editingEntryId = entryId;
   const existing = entryId ? p.entries.find(e => e.id === entryId) : null;
   const initKg = existing ? existing.weightKg : (s.latest ? s.latest.weightKg : 80.0);
+  const trendMap = {};
+  s.allPts.forEach(pt => trendMap[pt.id] = pt.trendKg);
+  state.editingEntryTrendKg = existing ? (trendMap[existing.id] ?? existing.weightKg) : null;
 
-  document.getElementById('logSheetTitle').textContent = existing ? 'Edit Weight' : 'Log Weight';
+  document.getElementById('logSheetTitle').textContent = existing ? 'Entry Details' : 'Log Weight';
   document.getElementById('logSheetEyebrow').textContent = existing ? 'EDIT WEIGH-IN' : 'NEW WEIGH-IN';
   document.getElementById('sheetDeleteBtn').style.display = existing ? 'block' : 'none';
   document.getElementById('sheetNoteInput').value = existing ? existing.note : '';
@@ -2533,7 +2720,23 @@ function currentSheetKg() {
   return toKg(state.wheelWhole + state.wheelDec / 10, u);
 }
 function updateWheelReadout() {
-  document.getElementById('wheelLiveReadout').textContent = formatWeight(currentSheetKg(), activeProfile().unit);
+  const p = activeProfile();
+  const kg = currentSheetKg();
+  document.getElementById('wheelLiveReadout').textContent = formatWeight(kg, p.unit);
+  const banner = document.getElementById('entryDetailTrendBanner');
+  if (state.editingEntryId && state.editingEntryTrendKg != null) {
+    const tKg = state.editingEntryTrendKg;
+    const dKg = kg - tKg;
+    const isLosing = p.goalWeightKg <= (p.startWeightKg || kg);
+    const fav = isLosing ? dKg <= 0 : dKg >= 0;
+    banner.style.display = 'block';
+    banner.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;font-variant-numeric:tabular-nums">
+      <div><div style="font-size:9px;font-weight:800;color:var(--text-muted)">TREND ON DATE</div><div style="font-size:15px;font-weight:800;color:var(--accent)">${formatWeight(tKg, p.unit)}</div></div>
+      <div style="text-align:right"><div style="font-size:9px;font-weight:800;color:var(--text-muted)">VARIANCE DELTA</div><span class="badge ${fav?'green':'red'}">${formatDelta(dKg, p.unit)}</span></div>
+    </div>`;
+  } else {
+    banner.style.display = 'none';
+  }
 }
 function setSheetDateNow() {
   const nowStr = toLocalDatetimeStr(new Date());

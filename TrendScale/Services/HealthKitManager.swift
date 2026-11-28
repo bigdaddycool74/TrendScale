@@ -427,7 +427,6 @@ final class HealthKitManager {
         var profileEntries = profile.entries ?? []
         var profileEntryIds = Set(profileEntries.map(\.id))
 
-        let ownBundleId = Bundle.main.bundleIdentifier ?? ""
         var addedCount = 0
         var skippedCount = 0
 
@@ -458,15 +457,11 @@ final class HealthKitManager {
                 continue
             }
 
-            let sourceBundle = sample.sourceRevision.source.bundleIdentifier
-            let sourceName = sample.sourceRevision.source.name
-            let isOwnApp = (!ownBundleId.isEmpty && sourceBundle == ownBundleId) || sourceName == "TrendScale" || sample.device?.name == "TrendScale"
-            let note = (isOwnApp || sourceName.isEmpty) ? "" : "Synced via \(sourceName)"
-
+            // Leave note empty for Apple Health imports so Logbook's note icon only marks user notes
             let newEntry = WeightEntry(
                 weightKg: weightKg,
                 date: sample.startDate,
-                note: note,
+                note: "",
                 appleHealthId: uuidString,
                 source: "healthkit",
                 profile: profile

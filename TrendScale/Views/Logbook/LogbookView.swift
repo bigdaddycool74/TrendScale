@@ -10,7 +10,11 @@ struct LogbookView: View {
     let summary: TrendSummary
     let onLogWeightTap: () -> Void
 
-    @State private var editingEntry: WeightEntry? = nil
+    @State private var selectedEntry: WeightEntry? = nil
+    @State private var showingAchievements: Bool = false
+    @State private var showAllSameDayEntries: Bool = false
+    @State private var collapsedMonths: Set<String> = []
+
     @State private var showingImporter: Bool = false
     @State private var importAlertTitle: String = ""
     @State private var importAlertMessage: String = ""
@@ -30,15 +34,40 @@ struct LogbookView: View {
         summary.trendLookupByEntryId
     }
 
+    private var achievementSummary: AchievementSummary {
+        AchievementEngine.evaluate(profile: profile, summary: summary, entries: entries)
+    }
+
+    /// Default: 1 consolidated entry per calendar day (earliest morning weigh-in).
+    /// Toggleable in the `•••` menu to display all same-day weigh-ins.
+    private var visibleEntriesDescending: [WeightEntry] {
+        let sortedDesc = entries.sorted { $0.date > $1.date }
+        guard !showAllSameDayEntries else { return sortedDesc }
+
+        let cal = Calendar.current
+        var earliestByDay: [Date: WeightEntry] = [:]
+        for entry in entries {
+            let day = cal.startOfDay(for: entry.date)
+            if let existing = earliestByDay[day] {
+                if entry.date < existing.date {
+                    earliestByDay[day] = entry
+                }
+            } else {
+                earliestByDay[day] = entry
+            }
+        }
+        return earliestByDay.values.sorted { $0.date > $1.date }
+    }
+
     private var groupedByMonth: [MonthGroup] {
-        let sortedEntries = entries.sorted { $0.date > $1.date }
+        let items = visibleEntriesDescending
         let calendar = Calendar.current
         let formatter = DateFormatter()
         formatter.dateFormat = "MMMM yyyy"
 
         var buckets: [String: (title: String, sortDate: Date, items: [WeightEntry])] = [:]
 
-        for entry in sortedEntries {
+        for entry in items {
             let comps = calendar.dateComponents([.year, .month], from: entry.date)
             let key = "\(comps.year ?? 0)-\(String(format: "%02d", comps.month ?? 0))"
             if var existing = buckets[key] {
@@ -69,89 +98,137 @@ struct LogbookView: View {
         CSVService.generateExportDocument(profile: profile, trendLookup: trendMap)
     }
 
+    /// Treats legacy auto-generated `"Synced via ..."` strings as empty so the amber Note icon
+    /// only appears when the entry has an actual user note.
+    private func userNote(for entry: WeightEntry) -> String {
+        let trimmed = entry.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("Synced via ") { return "" }
+        return trimmed
+    }
+
     var body: some View {
         NavigationStack {
-            ZStack {
-                AmoledPalette.background.ignoresSafeArea()
-
+            VStack(spacing: 0) {
                 if groupedByMonth.isEmpty {
                     emptyLogbookView
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List {
-                        ForEach(groupedByMonth) { group in
-                            Section {
-                                ForEach(group.entries) { entry in
-                                    logbookRow(entry)
-                                        .listRowBackground(AmoledPalette.cardSurface)
-                                        .listRowSeparatorTint(AmoledPalette.hairline)
-                                        .contentShape(Rectangle())
-                                        .onTapGesture {
-                                            editingEntry = entry
+                    // Fixed Pinned 5-Column Table Header directly beneath top nav bar
+                    pinnedFiveColumnHeader
+
+                    // Scrollable Logbook with Sticky Collapsible Month Headers
+                    ScrollView {
+                        LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                            ForEach(groupedByMonth) { group in
+                                let isCollapsed = collapsedMonths.contains(group.id)
+                                Section {
+                                    if !isCollapsed {
+                                        ForEach(group.entries) { entry in
+                                            tabularRow(entry)
+                                            Divider()
+                                                .overlay(AmoledPalette.hairline)
+                                                .padding(.leading, 14)
                                         }
-                                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                            Button(role: .destructive) {
-                                                deleteEntry(entry)
-                                            } label: {
-                                                Label("Delete", systemImage: "trash")
-                                            }
-                                        }
-                                }
-                            } header: {
-                                HStack {
-                                    Text(group.title.uppercased())
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(AmoledPalette.secondaryText)
-                                    Spacer()
-                                    if let change = group.monthChangeKg {
-                                        let favorable = summary.isLosingGoal ? change <= 0 : change >= 0
-                                        Text(unit.formatDelta(change, includeUnit: true, decimals: 1))
-                                            .font(.caption.weight(.bold).monospacedDigit())
-                                            .foregroundStyle(favorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
                                     }
-                                    Text("(\(group.entries.count))")
-                                        .font(.caption2)
-                                        .foregroundStyle(AmoledPalette.mutedText)
+                                } header: {
+                                    stickyMonthHeader(group: group, isCollapsed: isCollapsed)
                                 }
-                                .padding(.vertical, 4)
                             }
                         }
+                        .padding(.bottom, 90)
                     }
-                    .listStyle(.insetGrouped)
-                    .scrollContentBackground(.hidden)
                 }
             }
+            .background(AmoledPalette.background.ignoresSafeArea())
             .navigationTitle("Logbook")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    ShareLink(
-                        item: exportDocument,
-                        preview: SharePreview(exportDocument.filename, image: Image(systemName: "doc.text"))
-                    ) {
-                        Image(systemName: "square.and.arrow.up")
-                            .foregroundStyle(accent)
-                    }
-                    .disabled(groupedByMonth.isEmpty)
-
+                    // Trophy -> Achievements & Badges Sheet
                     Button {
-                        showingImporter = true
+                        showingAchievements = true
                     } label: {
-                        Image(systemName: "square.and.arrow.down")
-                            .foregroundStyle(accent)
+                        Image(systemName: "trophy.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AmoledPalette.warningAmber)
+                    }
+                    .accessibilityLabel("Achievements and Badges")
+
+                    // ••• Menu (1/day vs All toggle, CSV Export/Import, Expand/Collapse)
+                    Menu {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showAllSameDayEntries.toggle()
+                            }
+                        } label: {
+                            Label(
+                                showAllSameDayEntries ? "Consolidate to 1 Entry / Day" : "Show All Same-Day Weigh-Ins",
+                                systemImage: showAllSameDayEntries ? "calendar.day.timeline.left" : "list.bullet.indent"
+                            )
+                        }
+
+                        Divider()
+
+                        if !groupedByMonth.isEmpty {
+                            ShareLink(
+                                item: exportDocument,
+                                preview: SharePreview(exportDocument.filename, image: Image(systemName: "doc.text"))
+                            ) {
+                                Label("Export CSV", systemImage: "square.and.arrow.up")
+                            }
+                        }
+
+                        Button {
+                            showingImporter = true
+                        } label: {
+                            Label("Import CSV", systemImage: "square.and.arrow.down")
+                        }
+
+                        if !groupedByMonth.isEmpty {
+                            Divider()
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    collapsedMonths.removeAll()
+                                }
+                            } label: {
+                                Label("Expand All Months", systemImage: "chevron.down.circle")
+                            }
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    collapsedMonths = Set(groupedByMonth.map(\.id))
+                                }
+                            } label: {
+                                Label("Collapse All Months", systemImage: "chevron.right.circle")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AmoledPalette.secondaryText)
                     }
 
+                    // Primary + Log Weight button
                     Button(action: onLogWeightTap) {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(accent)
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(width: 28, height: 28)
+                            .background(accent, in: Circle())
                     }
                 }
             }
-            .sheet(item: $editingEntry) { entry in
-                LogWeightSheet(
+            .sheet(item: $selectedEntry) { entry in
+                EntryDetailSheet(
                     profile: profile,
-                    editingEntry: entry,
-                    suggestedWeightKg: entry.weightKg
+                    entry: entry,
+                    trendWeightKgAtDate: trendMap[entry.id] ?? entry.weightKg,
+                    isLosingGoal: summary.isLosingGoal
+                )
+            }
+            .sheet(isPresented: $showingAchievements) {
+                AchievementsView(
+                    achievementSummary: achievementSummary,
+                    accent: accent
                 )
             }
             .fileImporter(
@@ -169,71 +246,173 @@ struct LogbookView: View {
         }
     }
 
-    private func logbookRow(_ entry: WeightEntry) -> some View {
+    // MARK: - Fixed Pinned 5-Column Header
+
+    private var pinnedFiveColumnHeader: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text("DATE")
+                    .frame(width: 58, alignment: .leading)
+
+                Text("WEIGHT")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+
+                Text("CHANGE")
+                    .frame(width: 78, alignment: .trailing)
+
+                Text("TREND")
+                    .frame(width: 76, alignment: .trailing)
+
+                Text("NOTE")
+                    .frame(width: 30, alignment: .center)
+            }
+            .font(.system(size: 10, weight: .bold))
+            .tracking(0.8)
+            .foregroundStyle(AmoledPalette.mutedText)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(AmoledPalette.background)
+
+            Divider().overlay(AmoledPalette.hairline)
+        }
+    }
+
+    // MARK: - Sticky Collapsible Month Header
+
+    private func stickyMonthHeader(group: MonthGroup, isCollapsed: Bool) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if isCollapsed {
+                    collapsedMonths.remove(group.id)
+                } else {
+                    collapsedMonths.insert(group.id)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(group.title.uppercased())
+                    .font(.caption.weight(.bold))
+                    .tracking(0.6)
+                    .foregroundStyle(.white)
+
+                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(accent)
+
+                Spacer()
+
+                if let change = group.monthChangeKg {
+                    let favorable = summary.isLosingGoal ? change <= 0 : change >= 0
+                    Text(unit.formatDelta(change, includeUnit: true, decimals: 1))
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(favorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
+                    Text("•")
+                        .font(.caption2)
+                        .foregroundStyle(AmoledPalette.mutedText)
+                }
+
+                Text("\(group.entries.count) \(group.entries.count == 1 ? "log" : "logs")")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(AmoledPalette.secondaryText)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(AmoledPalette.elevatedSurface)
+            .overlay(alignment: .bottom) {
+                Divider().overlay(AmoledPalette.hairline)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Clean 5-Column Tabular Row
+
+    private func tabularRow(_ entry: WeightEntry) -> some View {
         let trendKg = trendMap[entry.id] ?? entry.weightKg
         let deltaKg = entry.weightKg - trendKg
         let isFavorable = summary.isLosingGoal ? deltaKg <= 0 : deltaKg >= 0
+        let hasNote = !userNote(for: entry).isEmpty
 
-        return HStack(spacing: 12) {
-            // Date badge
-            VStack(spacing: 2) {
-                Text(entry.date.formatted(.dateTime.day()))
-                    .font(.headline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.white)
-                Text(entry.date.formatted(.dateTime.weekday(.abbreviated)))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(AmoledPalette.mutedText)
-            }
-            .frame(width: 40, height: 42)
-            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-            // Main info
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(unit.format(entry.weightKg, includeUnit: true, decimals: 1))
-                        .font(.body.weight(.bold).monospacedDigit())
+        return Button {
+            selectedEntry = entry
+        } label: {
+            HStack(spacing: 6) {
+                // 1. DATE: compact "27 Fri"
+                HStack(spacing: 4) {
+                    Text(entry.date.formatted(.dateTime.day(.twoDigits)))
+                        .font(.subheadline.weight(.bold).monospacedDigit())
                         .foregroundStyle(.white)
+                    Text(entry.date.formatted(.dateTime.weekday(.abbreviated)))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AmoledPalette.mutedText)
+                }
+                .frame(width: 58, alignment: .leading)
 
+                // 2. WEIGHT: tabular digits
+                Text(unit.format(entry.weightKg, includeUnit: true, decimals: 1))
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+
+                // 3. CHANGE: green/red delta pill
+                HStack {
+                    Spacer(minLength: 0)
                     Text(unit.formatDelta(deltaKg, includeUnit: true, decimals: 1))
-                        .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
                         .background(
-                            (isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber).opacity(0.14),
+                            (isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed).opacity(0.15),
                             in: Capsule()
                         )
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
+                .frame(width: 78, alignment: .trailing)
 
-                HStack(spacing: 6) {
-                    Text("Trend \(unit.format(trendKg, includeUnit: true, decimals: 1))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(accent)
+                // 4. TREND: soft accent smoothed weight
+                Text(unit.format(trendKg, includeUnit: true, decimals: 1))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(accent.opacity(0.92))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(width: 76, alignment: .trailing)
 
-                    Text("•")
-                        .font(.caption)
-                        .foregroundStyle(AmoledPalette.mutedText)
-
-                    Text(entry.date.formatted(.dateTime.hour().minute()))
-                        .font(.caption2)
-                        .foregroundStyle(AmoledPalette.mutedText)
+                // 5. NOTE: amber note icon ONLY when non-empty
+                Group {
+                    if hasNote {
+                        Image(systemName: "doc.text.fill")
+                            .font(.caption)
+                            .foregroundStyle(AmoledPalette.warningAmber)
+                    } else {
+                        Color.clear
+                            .frame(width: 12, height: 12)
+                    }
                 }
-
-                if !entry.note.isEmpty {
-                    Text(entry.note)
-                        .font(.caption2)
-                        .foregroundStyle(AmoledPalette.secondaryText)
-                        .lineLimit(2)
-                }
+                .frame(width: 30, alignment: .center)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(AmoledPalette.background)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                selectedEntry = entry
+            } label: {
+                Label("Edit Weight & Note", systemImage: "pencil")
             }
 
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(AmoledPalette.mutedText)
+            Button(role: .destructive) {
+                deleteEntry(entry)
+            } label: {
+                Label("Delete Entry", systemImage: "trash")
+            }
         }
-        .padding(.vertical, 4)
     }
 
     private var emptyLogbookView: some View {
@@ -338,7 +517,7 @@ struct LogbookView: View {
 #Preview {
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
     let container = try! ModelContainer(for: UserProfile.self, WeightEntry.self, configurations: config)
-    let profile = UserProfile(name: "Alex", goalWeightKg: 78.0)
+    let profile = UserProfile(name: "Fadi", goalWeightKg: 78.0)
     container.mainContext.insert(profile)
     SampleDataSeeder.seedSampleEntries(for: profile, context: container.mainContext)
     let summary = TrendEngine.analyze(profile: profile)
@@ -348,7 +527,7 @@ struct LogbookView: View {
         summary: summary,
         onLogWeightTap: {}
     )
-        .modelContainer(container)
-        .preferredColorScheme(.dark)
+    .modelContainer(container)
+    .preferredColorScheme(.dark)
 }
 #endif
