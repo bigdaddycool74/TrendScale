@@ -57,10 +57,10 @@ struct MilestonesCard: View {
                 celebrationBanner
             }
 
-            if let active = activeMilestone, let trendKg = summary.currentTrendWeightKg {
+            if let active = activeMilestone, let currentKg = summary.latestRawWeightKg ?? summary.currentTrendWeightKg {
                 let allDone = completedCount == summary.milestones.count
                 let progress = allDone ? 1.0 : max(0.0, min(1.0, active.progress))
-                let remainingKg = max(0.0, abs(trendKg - active.targetWeightKg))
+                let remainingKg = max(0.0, abs(currentKg - active.targetWeightKg))
 
                 // Centerpiece 240° Open-Bottom Radial Gauge
                 radialGauge(
@@ -74,8 +74,8 @@ struct MilestonesCard: View {
                 // 3 Clean Horizontally Separated Stat Rows
                 VStack(spacing: 0) {
                     statRow(
-                        value: unit.format(trendKg, includeUnit: true, decimals: 1),
-                        label: "TREND",
+                        value: unit.format(currentKg, includeUnit: true, decimals: 1),
+                        label: "CURRENT WEIGHT",
                         valueColor: .white
                     )
                     Divider().overlay(AmoledPalette.hairline)
@@ -371,8 +371,8 @@ private struct AllMilestonesSheet: View {
                     Text("Reached \(doneDate.formatted(.dateTime.month(.abbreviated).day()))")
                         .font(.caption2)
                         .foregroundStyle(AmoledPalette.positiveGreen.opacity(0.9))
-                } else if m.isCurrent, let trendKg = summary.currentTrendWeightKg {
-                    let rem = abs(trendKg - m.targetWeightKg)
+                } else if m.isCurrent, let currentKg = summary.latestRawWeightKg ?? summary.currentTrendWeightKg {
+                    let rem = abs(currentKg - m.targetWeightKg)
                     Text("\(unit.format(rem, includeUnit: true, decimals: 1)) to go")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(accent)

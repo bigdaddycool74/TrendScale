@@ -32,18 +32,12 @@ struct HeroTrendCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            // Header row
+            // Header row: "CURRENT WEIGHT" + latest entry date pill
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("MOVING AVERAGE TREND")
-                        .font(.caption2.weight(.bold))
-                        .tracking(1.1)
-                        .foregroundStyle(AmoledPalette.secondaryText)
-
-                    Text(smoothingMethod.shortName)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(accent)
-                }
+                Text("CURRENT WEIGHT")
+                    .font(.caption2.weight(.bold))
+                    .tracking(1.1)
+                    .foregroundStyle(AmoledPalette.secondaryText)
 
                 Spacer()
 
@@ -57,12 +51,12 @@ struct HeroTrendCard: View {
                 }
             }
 
-            // Hero large moving average weight + borderless 10-day sparkline on the right
+            // Primary Hero: Latest Scale Weight + "vs Trend" delta below + compact 10-day sparkline on right
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        if let trendKg = summary.currentTrendWeightKg {
-                            Text(unit.format(trendKg, includeUnit: false, decimals: 1))
+                        if let rawKg = summary.latestRawWeightKg {
+                            Text(unit.format(rawKg, includeUnit: false, decimals: 1))
                                 .font(.system(size: 48, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(.white)
@@ -84,11 +78,12 @@ struct HeroTrendCard: View {
                     if let rawKg = summary.latestRawWeightKg, let trendKg = summary.currentTrendWeightKg {
                         let delta = rawKg - trendKg
                         let isFavorable = summary.isLosingGoal ? delta <= 0 : delta >= 0
+                        let arrow = delta < -0.04 ? "↓" : (delta > 0.04 ? "↑" : "")
                         HStack(spacing: 4) {
-                            Text("vs Scale")
+                            Text("vs Trend")
                                 .font(.caption2)
                                 .foregroundStyle(AmoledPalette.mutedText)
-                            Text(unit.formatDelta(delta, includeUnit: true, decimals: 1))
+                            Text("\(unit.formatDelta(delta, includeUnit: true, decimals: 1))\(arrow.isEmpty ? "" : " \(arrow)")")
                                 .font(.caption2.weight(.bold).monospacedDigit())
                                 .foregroundStyle(isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber)
                         }
@@ -147,13 +142,33 @@ struct HeroTrendCard: View {
             Divider()
                 .overlay(AmoledPalette.hairline)
 
-            // 3 Metric Pills: Latest Scale, 10-Day Best, Net Change
+            // 3 Bottom Stat Boxes: Moving Avg Trend (with algorithm tag), 10-Day Best, Net Change
             HStack(spacing: 10) {
-                metricCell(
-                    label: "Latest Scale",
-                    value: summary.latestRawWeightKg.map { unit.format($0, includeUnit: true, decimals: 1) } ?? "—",
-                    valueColor: .white
-                )
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Text("Moving Avg")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(AmoledPalette.secondaryText)
+                            .lineLimit(1)
+                        Text(smoothingMethod.shortName)
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(accent.opacity(0.16), in: Capsule())
+                            .lineLimit(1)
+                    }
+
+                    Text(summary.currentTrendWeightKg.map { unit.format($0, includeUnit: true, decimals: 1) } ?? "—")
+                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 10)
+                .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 metricCell(
                     label: "10-Day Best",
@@ -163,7 +178,7 @@ struct HeroTrendCard: View {
 
                 metricCell(
                     label: "Net Change",
-                    value: summary.netChangeKg.map { unit.formatDelta($0, includeUnit: true, decimals: 1) } ?? "—",
+                    value: effectiveNetChangeKg.map { unit.formatDelta($0, includeUnit: true, decimals: 1) } ?? "—",
                     valueColor: netChangeColor
                 )
             }
@@ -171,8 +186,12 @@ struct HeroTrendCard: View {
         .amoledCard(padding: 18, cornerRadius: 22)
     }
 
+    private var effectiveNetChangeKg: Double? {
+        summary.rawNetChangeKg ?? summary.netChangeKg
+    }
+
     private var netChangeColor: Color {
-        guard let net = summary.netChangeKg else { return AmoledPalette.secondaryText }
+        guard let net = effectiveNetChangeKg else { return AmoledPalette.secondaryText }
         if abs(net) < 0.05 { return .white }
         let favorable = summary.isLosingGoal ? net < 0 : net > 0
         return favorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed

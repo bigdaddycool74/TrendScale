@@ -174,11 +174,11 @@ enum TrendEngine {
         // 30-Day Rate (kg/week)
         let rate30d = computeWeeklyRate30d(points: workingPoints)
 
-        // Milestones
+        // Milestones (aligned with latest scale weight so new lows immediately advance progress)
         let milestones = computeMilestones(
             startKg: effectiveStartKg,
             goalKg: goalKg,
-            currentTrendKg: currentTrendKg,
+            currentWeightKg: latestRawKg,
             points: workingPoints,
             mode: profile.milestoneMode,
             count: max(1, profile.milestoneCount),
@@ -490,7 +490,7 @@ enum TrendEngine {
     private static func computeMilestones(
         startKg: Double,
         goalKg: Double,
-        currentTrendKg: Double,
+        currentWeightKg: Double,
         points: [TrendPoint],
         mode: MilestoneMode,
         count: Int,
@@ -539,9 +539,9 @@ enum TrendEngine {
             if segSpan < 0.001 {
                 progress = 1.0
             } else if direction < 0 {
-                progress = max(0.0, min(1.0, (prevTarget - currentTrendKg) / segSpan))
+                progress = max(0.0, min(1.0, (prevTarget - currentWeightKg) / segSpan))
             } else {
-                progress = max(0.0, min(1.0, (currentTrendKg - prevTarget) / segSpan))
+                progress = max(0.0, min(1.0, (currentWeightKg - prevTarget) / segSpan))
             }
 
             let isCompleted = progress >= 0.999
@@ -549,7 +549,7 @@ enum TrendEngine {
             if isCurrent { foundCurrent = true }
 
             let completedDate: Date? = points.first(where: { pt in
-                direction < 0 ? pt.trendWeightKg <= target : pt.trendWeightKg >= target
+                direction < 0 ? pt.rawWeightKg <= target : pt.rawWeightKg >= target
             })?.date
 
             milestones.append(WeightMilestone(
