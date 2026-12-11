@@ -1,0 +1,418 @@
+import SwiftUI
+import Charts
+
+// MARK: - Interactive Month Navigator (< November 2026 ▾ >)
+
+struct MonthNavigatorBar: View {
+    let allMonthlyMetrics: [MonthlyMetrics]
+    let activeMonthIndex: Int?
+    let activeMonthMetrics: MonthlyMetrics?
+    let unit: WeightUnit
+    let accent: Color
+    let onSelectMonth: (Date) -> Void
+
+    var body: some View {
+        let idx = activeMonthIndex ?? 0
+        let canGoPrev = idx > 0
+        let canGoNext = idx < allMonthlyMetrics.count - 1
+        let currentTitle = activeMonthMetrics?.fullTitle ?? "Month"
+
+        HStack(spacing: 10) {
+            Button {
+                guard canGoPrev else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    onSelectMonth(allMonthlyMetrics[idx - 1].monthStart)
+                }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(canGoPrev ? .white : AmoledPalette.mutedText.opacity(0.4))
+                    .frame(width: 36, height: 36)
+                    .background(AmoledPalette.elevatedSurface, in: Circle())
+            }
+            .disabled(!canGoPrev)
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Menu {
+                ForEach(allMonthlyMetrics.reversed()) { m in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            onSelectMonth(m.monthStart)
+                        }
+                    } label: {
+                        Text(m.fullTitle)
+                        Text("\(m.daysWeighed) days • \(unit.formatDelta(m.netChangeKg, includeUnit: true, decimals: 1))")
+                        if m.id == activeMonthMetrics?.id {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(currentTitle)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(accent)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(
+                    Capsule()
+                        .fill(AmoledPalette.elevatedSurface)
+                        .overlay(Capsule().strokeBorder(accent.opacity(0.35), lineWidth: 1))
+                )
+            }
+
+            Spacer()
+
+            Button {
+                guard canGoNext else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    onSelectMonth(allMonthlyMetrics[idx + 1].monthStart)
+                }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(canGoNext ? .white : AmoledPalette.mutedText.opacity(0.4))
+                    .frame(width: 36, height: 36)
+                    .background(AmoledPalette.elevatedSurface, in: Circle())
+            }
+            .disabled(!canGoNext)
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(AmoledPalette.cardSurface)
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(AmoledPalette.hairline, lineWidth: 1))
+        )
+    }
+}
+
+// MARK: - Monthly Hero Header Card
+
+struct MonthlyHeroHeaderCard: View {
+    let month: MonthlyMetrics
+    let priorMonth: MonthlyMetrics?
+    let isLosingGoal: Bool
+    let unit: WeightUnit
+    let accent: Color
+
+    var body: some View {
+        let comparison = comparisonPillInfo
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(month.fullTitle.uppercased()) TREND")
+                        .font(.caption2.weight(.bold))
+                        .tracking(1.0)
+                        .foregroundStyle(AmoledPalette.secondaryText)
+
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(unit.format(month.endTrendKg, includeUnit: false, decimals: 1))
+                            .font(.system(size: 36, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                        if unit != .st {
+                            Text(unit.symbol)
+                                .font(.headline.weight(.semibold))
+                                .foregroundStyle(accent)
+                        }
+                    }
+                }
+
+                Spacer()
+
+                if let pill = comparison {
+                    Text(pill.text)
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(pill.isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            (pill.isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed).opacity(0.16),
+                            in: Capsule()
+                        )
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+
+            HStack(spacing: 10) {
+                compactMonthPill(label: "Month Low", value: unit.format(month.monthLowKg), color: accent)
+                compactMonthPill(label: "Month High", value: unit.format(month.monthHighKg), color: .white)
+                let netFav = isLosingGoal ? month.netChangeKg <= 0 : month.netChangeKg >= 0
+                compactMonthPill(
+                    label: "Net Shift",
+                    value: unit.formatDelta(month.netChangeKg, includeUnit: true, decimals: 1),
+                    color: netFav ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed
+                )
+            }
+        }
+        .amoledCard(padding: 15, cornerRadius: 20)
+    }
+
+    private func compactMonthPill(label: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(AmoledPalette.mutedText)
+            Text(value)
+                .font(.caption.weight(.bold).monospacedDigit())
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+
+    private var comparisonPillInfo: (text: String, isFavorable: Bool)? {
+        guard let prior = priorMonth else { return nil }
+        if isLosingGoal {
+            let curLoss = -month.netChangeKg
+            let prevLoss = -prior.netChangeKg
+            let diff = curLoss - prevLoss
+            if abs(diff) < 0.05 {
+                return ("vs \(prior.shortLabel): Same pace", true)
+            } else if diff > 0 {
+                return ("vs \(prior.shortLabel): -\(unit.format(diff, includeUnit: true, decimals: 1)) more lost", true)
+            } else {
+                return ("vs \(prior.shortLabel): \(unit.format(abs(diff), includeUnit: true, decimals: 1)) less lost", false)
+            }
+        } else {
+            let diff = month.netChangeKg - prior.netChangeKg
+            if abs(diff) < 0.05 {
+                return ("vs \(prior.shortLabel): Same pace", true)
+            } else if diff > 0 {
+                return ("vs \(prior.shortLabel): +\(unit.format(diff, includeUnit: true, decimals: 1)) more gained", true)
+            } else {
+                return ("vs \(prior.shortLabel): \(unit.format(abs(diff), includeUnit: true, decimals: 1)) less gained", false)
+            }
+        }
+    }
+}
+
+// MARK: - Monthly Performance & Comparison Card + 2x2 Grid
+
+struct MonthlyPerformanceCard: View {
+    let month: MonthlyMetrics
+    let priorMonth: MonthlyMetrics?
+    let isLosingGoal: Bool
+    let unit: WeightUnit
+    let accent: Color
+
+    var body: some View {
+        let netFavorable = isLosingGoal ? month.netChangeKg <= 0 : month.netChangeKg >= 0
+        let rateFavorable = isLosingGoal ? month.weeklyRateKg <= 0 : month.weeklyRateKg >= 0
+
+        let priorRateSub: String = {
+            guard let prior = priorMonth else { return "First tracked month" }
+            return "vs \(prior.shortLabel): \(unit.formatRatePerWeek(prior.weeklyRateKg))"
+        }()
+
+        let pctSign = month.bodyWeightPctChange > 0.01 ? "+" : ""
+        let pctStr = String(format: "%@%.1f%% body wt", pctSign, month.bodyWeightPctChange)
+
+        VStack(alignment: .leading, spacing: 14) {
+            SectionCardHeader(
+                title: "Monthly Performance & Comparison",
+                icon: "calendar.badge.clock",
+                accent: accent,
+                trailingBadge: month.shortLabel
+            )
+
+            // Month-over-Month Banner
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("\(unit.format(month.startTrendKg)) → \(unit.format(month.endTrendKg))")
+                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Text(unit.formatDelta(month.netChangeKg, includeUnit: true, decimals: 1))
+                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(netFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
+                }
+
+                Text(momBannerText)
+                    .font(.caption)
+                    .foregroundStyle(AmoledPalette.secondaryText)
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [(netFavorable ? AmoledPalette.positiveGreen : accent).opacity(0.16), AmoledPalette.elevatedSurface],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder((netFavorable ? AmoledPalette.positiveGreen : accent).opacity(0.32), lineWidth: 1)
+                    )
+            )
+
+            // 2x2 Pure Weight & Trend Stat Grid
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                monthlyGridTile(
+                    title: isLosingGoal ? "Total Loss" : "Total Change",
+                    primaryValue: unit.formatDelta(month.netChangeKg, includeUnit: true, decimals: 1),
+                    primaryColor: netFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed,
+                    subtitle: pctStr
+                )
+
+                monthlyGridTile(
+                    title: "Month Range",
+                    primaryValue: "\(unit.format(month.monthLowKg, includeUnit: false)) – \(unit.format(month.monthHighKg, includeUnit: true))",
+                    primaryColor: .white,
+                    subtitle: "Low to High scale"
+                )
+
+                monthlyGridTile(
+                    title: "Trend Rate",
+                    primaryValue: unit.formatRatePerWeek(month.weeklyRateKg),
+                    primaryColor: rateFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed,
+                    subtitle: priorRateSub
+                )
+
+                monthlyGridTile(
+                    title: "Tracking Consistency",
+                    primaryValue: "\(month.daysWeighed) / \(month.totalDaysInMonth) days",
+                    primaryColor: accent,
+                    subtitle: "Avg fluct ±\(unit.format(month.avgFluctuationKg, includeUnit: true, decimals: 2))"
+                )
+            }
+        }
+        .amoledCard()
+    }
+
+    private var momBannerText: String {
+        let netStr = unit.formatDelta(month.netChangeKg, includeUnit: true, decimals: 1)
+        guard let prior = priorMonth else {
+            return "First recorded month • Net change: \(netStr)"
+        }
+        if isLosingGoal {
+            let diff = (-month.netChangeKg) - (-prior.netChangeKg)
+            if abs(diff) < 0.05 {
+                return "vs \(prior.fullTitle): \(netStr) (matching prior month pace)"
+            } else if diff > 0 {
+                return "vs \(prior.fullTitle): \(netStr) (+\(unit.format(diff, includeUnit: true, decimals: 1)) more lost)"
+            } else {
+                return "vs \(prior.fullTitle): \(netStr) (\(unit.format(abs(diff), includeUnit: true, decimals: 1)) less lost)"
+            }
+        } else {
+            let diff = month.netChangeKg - prior.netChangeKg
+            if abs(diff) < 0.05 {
+                return "vs \(prior.fullTitle): \(netStr) (matching prior month pace)"
+            } else if diff > 0 {
+                return "vs \(prior.fullTitle): \(netStr) (+\(unit.format(diff, includeUnit: true, decimals: 1)) more gained)"
+            } else {
+                return "vs \(prior.fullTitle): \(netStr) (\(unit.format(abs(diff), includeUnit: true, decimals: 1)) less gained)"
+            }
+        }
+    }
+
+    private func monthlyGridTile(title: String, primaryValue: String, primaryColor: Color, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(AmoledPalette.secondaryText)
+
+            Text(primaryValue)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(primaryColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+
+            Text(subtitle)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(AmoledPalette.mutedText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+    }
+}
+
+// MARK: - Monthly Weight Loss Comparison Bar Chart
+
+struct MonthlyComparisonBarChartCard: View {
+    let bars: [MonthlyMetrics]
+    let selectedMonthId: String?
+    @Binding var selectedBarKey: String?
+    let isLosingGoal: Bool
+    let unit: WeightUnit
+    let accent: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionCardHeader(
+                title: isLosingGoal ? "Monthly Weight Loss Comparison" : "Monthly Weight Change Comparison",
+                icon: "chart.bar.fill",
+                accent: accent,
+                trailingBadge: "Tap a bar"
+            )
+
+            Chart(bars) { m in
+                // Positive bar height represents favorable progress (weight lost for losing goals)
+                let rawDisplayChange = isLosingGoal ? -m.netChangeKg : m.netChangeKg
+                let barVal = unit == .kg ? rawDisplayChange : rawDisplayChange * WeightUnit.lbsPerKg
+                let isSelected = m.id == selectedMonthId
+                let isFavorable = rawDisplayChange >= 0
+
+                BarMark(
+                    x: .value("Month", m.barAxisLabel),
+                    y: .value("Change", barVal)
+                )
+                .foregroundStyle(
+                    isSelected
+                        ? accent
+                        : (isFavorable ? AmoledPalette.positiveGreen.opacity(0.45) : AmoledPalette.negativeRed.opacity(0.55))
+                )
+                .cornerRadius(7)
+                .annotation(position: barVal >= 0 ? .top : .bottom, alignment: .center) {
+                    Text(String(format: "%.1f", abs(barVal)))
+                        .font(.system(size: 10, weight: isSelected ? .bold : .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(isSelected ? .white : AmoledPalette.secondaryText)
+                }
+            }
+            .chartXSelection(value: $selectedBarKey)
+            .chartYAxis {
+                AxisMarks(position: .trailing) { _ in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6))
+                        .foregroundStyle(Color.white.opacity(0.08))
+                    AxisValueLabel()
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(AmoledPalette.secondaryText)
+                }
+            }
+            .chartXAxis {
+                AxisMarks { _ in
+                    AxisValueLabel()
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AmoledPalette.secondaryText)
+                }
+            }
+            .frame(height: 185)
+
+            Text(isLosingGoal
+                 ? "Bars above zero show net weight lost (\(unit == .kg ? "kg" : "lbs")). Tap any month bar to inspect it."
+                 : "Net monthly trend shift (\(unit == .kg ? "kg" : "lbs")). Tap any month bar to inspect it.")
+                .font(.caption2)
+                .foregroundStyle(AmoledPalette.mutedText)
+        }
+        .amoledCard()
+    }
+}

@@ -1,0 +1,255 @@
+import SwiftUI
+import Charts
+
+struct ChartInspectorBanner: View {
+    let selectedPoint: TrendPoint?
+    let fallbackPoint: TrendPoint?
+    let contextLabel: String
+    let unit: WeightUnit
+    let isLosingGoal: Bool
+    let accent: Color
+
+    var body: some View {
+        let pt = selectedPoint ?? fallbackPoint
+        let isScrubbing = selectedPoint != nil
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(isScrubbing ? "INSPECTING POINT" : "LATEST IN \(contextLabel)")
+                    .font(.caption2.weight(.bold))
+                    .tracking(1.0)
+                    .foregroundStyle(isScrubbing ? accent : AmoledPalette.mutedText)
+
+                Spacer()
+
+                if let date = pt?.date {
+                    Text(date.formatted(.dateTime.month(.abbreviated).day().year()))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+
+            if let pt {
+                HStack(spacing: 12) {
+                    inspectorMetric(
+                        label: "Scale",
+                        value: unit.format(pt.rawWeightKg, includeUnit: true, decimals: 1),
+                        color: .white
+                    )
+
+                    inspectorMetric(
+                        label: "Trend",
+                        value: unit.format(pt.trendWeightKg, includeUnit: true, decimals: 1),
+                        color: accent
+                    )
+
+                    let delta = pt.deltaKg
+                    let favorable = isLosingGoal ? delta <= 0 : delta >= 0
+                    inspectorMetric(
+                        label: "Delta",
+                        value: unit.formatDelta(delta, includeUnit: true, decimals: 2),
+                        color: favorable ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber
+                    )
+                }
+            }
+        }
+        .amoledCard(padding: 14, cornerRadius: 18)
+    }
+
+    private func inspectorMetric(label: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(AmoledPalette.mutedText)
+            Text(value)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct WeightTrendChartCard: View {
+    let filteredPoints: [TrendPoint]
+    let varianceSegments: [VarianceSegmentPoint]
+    let selectedPoint: TrendPoint?
+    @Binding var rawSelectedDate: Date?
+    let yDomain: ClosedRange<Double>
+    let showReferenceLines: Bool
+    let nextMilestone: WeightMilestone?
+    let goalWeightKg: Double
+    let isLosingGoal: Bool
+    let unit: WeightUnit
+    let accent: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Chart {
+                // 1. Shaded green/red variance region vs 30 days prior
+                ForEach(varianceSegments) { seg in
+                    AreaMark(
+                        x: .value("Date", seg.date),
+                        yStart: .value("30d Prior", unit.chartValue(fromKg: seg.baselineKg)),
+                        yEnd: .value("Trend", unit.chartValue(fromKg: seg.trendKg)),
+                        series: .value("VarianceSeries", "seg-\(seg.seriesId)")
+                    )
+                    .foregroundStyle(
+                        (seg.isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
+                            .opacity(0.18)
+                    )
+                }
+
+                // 2. Dashed Horizontal Reference Lines (Next Milestone & Final Goal)
+                if showReferenceLines {
+                    if let nextM = nextMilestone {
+                        let mVal = unit.chartValue(fromKg: nextM.targetWeightKg)
+                        if mVal >= yDomain.lowerBound && mVal <= yDomain.upperBound {
+                            RuleMark(y: .value("Next Milestone", mVal))
+                                .foregroundStyle(AmoledPalette.warningAmber.opacity(0.8))
+                                .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                                .annotation(position: .top, alignment: .trailing) {
+                                    Text("M\(nextM.index): \(unit.format(nextM.targetWeightKg))")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(AmoledPalette.warningAmber)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(AmoledPalette.background.opacity(0.85), in: Capsule())
+                                }
+                        }
+                    }
+
+                    let goalVal = unit.chartValue(fromKg: goalWeightKg)
+                    if goalVal >= yDomain.lowerBound && goalVal <= yDomain.upperBound {
+                        RuleMark(y: .value("Final Goal", goalVal))
+                            .foregroundStyle(AmoledPalette.positiveGreen.opacity(0.85))
+                            .lineStyle(StrokeStyle(lineWidth: 1.4, dash: [6, 4]))
+                            .annotation(position: .bottom, alignment: .trailing) {
+                                Text("Goal: \(unit.format(goalWeightKg))")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(AmoledPalette.positiveGreen)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(AmoledPalette.background.opacity(0.85), in: Capsule())
+                            }
+                    }
+                }
+
+                // 3. Thin Stems connecting each weigh-in dot to the smooth trend curve
+                ForEach(filteredPoints) { pt in
+                    RuleMark(
+                        x: .value("Date", pt.date),
+                        yStart: .value("Trend", unit.chartValue(fromKg: pt.trendWeightKg)),
+                        yEnd: .value("Scale", unit.chartValue(fromKg: pt.rawWeightKg))
+                    )
+                    .foregroundStyle(Color.white.opacity(0.22))
+                    .lineStyle(StrokeStyle(lineWidth: 1.0))
+                }
+
+                // 4. Smooth Trend Curve
+                ForEach(filteredPoints) { pt in
+                    LineMark(
+                        x: .value("Date", pt.date),
+                        y: .value("Trend", unit.chartValue(fromKg: pt.trendWeightKg))
+                    )
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(accent)
+                    .lineStyle(StrokeStyle(lineWidth: 2.8, lineCap: .round))
+                }
+
+                // 5. Individual Daily Weigh-In Dots
+                ForEach(filteredPoints) { pt in
+                    let isFavorable = isLosingGoal
+                        ? pt.rawWeightKg <= pt.trendWeightKg
+                        : pt.rawWeightKg >= pt.trendWeightKg
+                    PointMark(
+                        x: .value("Date", pt.date),
+                        y: .value("Scale", unit.chartValue(fromKg: pt.rawWeightKg))
+                    )
+                    .symbolSize(filteredPoints.count > 60 ? 18 : 30)
+                    .foregroundStyle(isFavorable ? AmoledPalette.positiveGreen : Color.white.opacity(0.82))
+                }
+
+                // 6. Active Scrub Highlight Rule & Marker
+                if let sel = selectedPoint {
+                    RuleMark(x: .value("Selected", sel.date))
+                        .foregroundStyle(Color.white.opacity(0.45))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+
+                    PointMark(
+                        x: .value("Selected", sel.date),
+                        y: .value("Selected Trend", unit.chartValue(fromKg: sel.trendWeightKg))
+                    )
+                    .symbolSize(70)
+                    .foregroundStyle(accent)
+
+                    PointMark(
+                        x: .value("Selected", sel.date),
+                        y: .value("Selected Scale", unit.chartValue(fromKg: sel.rawWeightKg))
+                    )
+                    .symbolSize(60)
+                    .foregroundStyle(.white)
+                }
+            }
+            .chartYScale(domain: yDomain)
+            .chartXSelection(value: $rawSelectedDate)
+            .chartYAxis {
+                AxisMarks(position: .trailing) { _ in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6))
+                        .foregroundStyle(Color.white.opacity(0.08))
+                    AxisValueLabel()
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(AmoledPalette.secondaryText)
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 5)) { _ in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                        .foregroundStyle(Color.white.opacity(0.05))
+                    AxisValueLabel()
+                        .font(.caption2)
+                        .foregroundStyle(AmoledPalette.secondaryText)
+                }
+            }
+            .frame(height: 290)
+
+            Text("Tap or drag across the chart to inspect exact daily scale, trend, and delta values.")
+                .font(.caption2)
+                .foregroundStyle(AmoledPalette.mutedText)
+        }
+        .amoledCard(padding: 14, cornerRadius: 20)
+    }
+}
+
+struct ChartLayerTogglesBar: View {
+    @Binding var showVarianceBand: Bool
+    @Binding var showReferenceLines: Bool
+    let accent: Color
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Toggle(isOn: $showVarianceBand) {
+                Label("30d Variance", systemImage: "waveform.path.ecg")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            .tint(accent)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(AmoledPalette.cardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(AmoledPalette.hairline, lineWidth: 1))
+
+            Toggle(isOn: $showReferenceLines) {
+                Label("Goal Lines", systemImage: "line.3.horizontal.decrease")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            .tint(accent)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(AmoledPalette.cardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(AmoledPalette.hairline, lineWidth: 1))
+        }
+    }
+}

@@ -1,64 +1,6 @@
 import Foundation
 import SwiftData
 
-// MARK: - Phase 2 Integration Protocols (HealthKit, CloudKit, WidgetKit)
-
-/// Phase 2 HealthKit sync boundary.
-/// `WeightEntry.appleHealthId` is already persisted for lossless two-way deduplication.
-protocol HealthKitSyncProviding {
-    var isAuthorized: Bool { get }
-    func requestAuthorization() async throws
-    func pullBodyMassSamples(since date: Date?) async throws -> [CSVImportRow]
-    func pushWeightEntry(_ entry: WeightEntry) async throws -> String
-}
-
-/// Phase 2 CloudKit sync boundary.
-/// SwiftData `WeightEntry` & `UserProfile` models already satisfy CloudKit constraints
-/// (no unique attributes, all properties defaulted/optional, optional relationships).
-protocol CloudKitSyncProviding {
-    var isCloudSyncEnabled: Bool { get set }
-    var lastSyncDate: Date? { get }
-    func triggerManualSync() async throws
-}
-
-/// Phase 2 WidgetKit App Group snapshot contract.
-struct WidgetTrendSnapshot: Codable {
-    let profileName: String
-    let unitRaw: String
-    let accentThemeRaw: String
-    let currentTrendKg: Double
-    let latestRawKg: Double
-    let weeklyRate7dKg: Double?
-    let goalWeightKg: Double
-    let nextMilestoneKg: Double?
-    let updatedAt: Date
-}
-
-protocol WidgetSnapshotPublishing {
-    func publish(snapshot: WidgetTrendSnapshot)
-}
-
-// MARK: - Phase 1 No-Op Stubs (Clean Architecture Placeholders)
-
-final class StubHealthKitSyncProvider: HealthKitSyncProviding {
-    var isAuthorized: Bool { false }
-    func requestAuthorization() async throws {}
-    func pullBodyMassSamples(since date: Date?) async throws -> [CSVImportRow] { [] }
-    func pushWeightEntry(_ entry: WeightEntry) async throws -> String { UUID().uuidString }
-}
-
-final class StubCloudKitSyncProvider: CloudKitSyncProviding {
-    var isCloudSyncEnabled: Bool = false
-    var lastSyncDate: Date? = nil
-    func triggerManualSync() async throws {}
-}
-
-final class StubWidgetSnapshotPublisher: WidgetSnapshotPublishing {
-    func publish(snapshot: WidgetTrendSnapshot) {
-        // Phase 2: Write JSON snapshot to App Group UserDefaults and call WidgetCenter.shared.reloadAllTimelines()
-    }
-}
-
 // MARK: - Realistic Sample Data Generator
 
 enum SampleDataSeeder {

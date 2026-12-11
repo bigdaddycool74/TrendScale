@@ -65,9 +65,29 @@ struct PredictionSummary {
     let commitmentDeltaVsCurrentKg: Double?
 }
 
+struct MonthlyMetrics: Identifiable {
+    let id: String              // "yyyy-MM"
+    let monthStart: Date
+    let fullTitle: String       // "November 2026"
+    let shortLabel: String      // "Nov"
+    let barAxisLabel: String    // "Nov '26" or "Nov"
+    let points: [TrendPoint]
+    let startTrendKg: Double
+    let endTrendKg: Double
+    let netChangeKg: Double
+    let bodyWeightPctChange: Double
+    let monthLowKg: Double
+    let monthHighKg: Double
+    let weeklyRateKg: Double
+    let daysWeighed: Int
+    let totalDaysInMonth: Int
+    let avgFluctuationKg: Double
+}
+
 struct TrendSummary {
     let allPoints: [TrendPoint]
     let activePoints: [TrendPoint]
+    let monthlyMetrics: [MonthlyMetrics]
     let currentTrendWeightKg: Double?
     let latestRawWeightKg: Double?
     let latestEntryDate: Date?
@@ -132,6 +152,7 @@ enum TrendEngine {
             return TrendSummary(
                 allPoints: allPoints,
                 activePoints: activePoints,
+                monthlyMetrics: [],
                 currentTrendWeightKg: nil,
                 latestRawWeightKg: nil,
                 latestEntryDate: nil,
@@ -217,9 +238,12 @@ enum TrendEngine {
             standard: profile.bmiStandard
         )
 
+        let monthlyMetrics = computeMonthlyMetrics(from: allPoints)
+
         return TrendSummary(
             allPoints: allPoints,
             activePoints: activePoints,
+            monthlyMetrics: monthlyMetrics,
             currentTrendWeightKg: currentTrendKg,
             latestRawWeightKg: latestRawKg,
             latestEntryDate: latest.date,
@@ -380,26 +404,26 @@ enum TrendEngine {
         return result
     }
 
-    /// True 7-Day Rolling Moving Average.
+    /// True 7-Day Rolling Moving Average in O(N) time using a sliding window sum.
     private static func computeSevenDayMA(entries: [WeightEntry]) -> [TrendPoint] {
         var result: [TrendPoint] = []
         result.reserveCapacity(entries.count)
 
         let windowSeconds: TimeInterval = 7 * 86400
         var startIdx = 0
+        var windowSum = 0.0
 
         for i in 0..<entries.count {
             let current = entries[i]
+            windowSum += current.weightKg
+
             while startIdx < i && current.date.timeIntervalSince(entries[startIdx].date) > windowSeconds {
+                windowSum -= entries[startIdx].weightKg
                 startIdx += 1
             }
-            var sum = 0.0
-            var count = 0
-            for j in startIdx...i {
-                sum += entries[j].weightKg
-                count += 1
-            }
-            let avg = count > 0 ? sum / Double(count) : current.weightKg
+
+            let count = i - startIdx + 1
+            let avg = count > 0 ? windowSum / Double(count) : current.weightKg
             result.append(TrendPoint(
                 id: current.id,
                 date: current.date,
@@ -413,35 +437,78 @@ enum TrendEngine {
         return result
     }
 
-    /// Attach interpolated trend weight from 30 days prior to each point for the Chart variance band.
+    /// Attach interpolated trend weight from 30 days prior to each point in O(N) time via a two-pointer sweep.
     private static func attachPrior30dBaseline(to points: [TrendPoint]) -> [TrendPoint] {
         guard !points.isEmpty else { return [] }
         let thirtyDays: TimeInterval = 30 * 86400
+        let firstDate = points[0].date
 
-        return points.map { pt in
+        var result: [TrendPoint] = []
+        result.reserveCapacity(points.count)
+        var leftIdx = 0
+
+        for pt in points {
             let targetDate = pt.date.addingTimeInterval(-thirtyDays)
-            let baseline = interpolatedTrend(at: targetDate, in: points)
-            return TrendPoint(
+            let baseline: Double?
+
+            if targetDate < firstDate {
+                baseline = nil
+            } else {
+                while leftIdx + 1 < points.count && points[leftIdx + 1].date <= targetDate {
+                    leftIdx += 1
+                }
+                let exact = points[leftIdx]
+                if leftIdx + 1 < points.count {
+                    let next = points[leftIdx + 1]
+                    let span = next.date.timeIntervalSince(exact.date)
+                    if span > 0 {
+                        let frac = targetDate.timeIntervalSince(exact.date) / span
+                        baseline = exact.trendWeightKg + frac * (next.trendWeightKg - exact.trendWeightKg)
+                    } else {
+                        baseline = exact.trendWeightKg
+                    }
+                } else {
+                    baseline = points.last?.trendWeightKg
+                }
+            }
+
+            result.append(TrendPoint(
                 id: pt.id,
                 date: pt.date,
                 rawWeightKg: pt.rawWeightKg,
                 trendWeightKg: pt.trendWeightKg,
                 prior30dTrendKg: baseline,
                 note: pt.note
-            )
+            ))
         }
+
+        return result
     }
 
+    /// O(log N) binary-search interpolation on a date-sorted `TrendPoint` array.
     private static func interpolatedTrend(at date: Date, in points: [TrendPoint]) -> Double? {
         guard let first = points.first, date >= first.date else { return nil }
-        if let exact = points.last(where: { $0.date <= date }),
-           let next = points.first(where: { $0.date > date }) {
-            let span = next.date.timeIntervalSince(exact.date)
-            guard span > 0 else { return exact.trendWeightKg }
-            let frac = date.timeIntervalSince(exact.date) / span
-            return exact.trendWeightKg + frac * (next.trendWeightKg - exact.trendWeightKg)
+        guard let last = points.last else { return nil }
+        if date >= last.date { return last.trendWeightKg }
+
+        var low = 0
+        var high = points.count - 1
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if points[mid].date <= date {
+                low = mid
+            } else {
+                high = mid - 1
+            }
         }
-        return points.last?.trendWeightKg
+
+        let exact = points[low]
+        guard low + 1 < points.count else { return exact.trendWeightKg }
+        let next = points[low + 1]
+        let span = next.date.timeIntervalSince(exact.date)
+        guard span > 0 else { return exact.trendWeightKg }
+        let frac = date.timeIntervalSince(exact.date) / span
+        return exact.trendWeightKg + frac * (next.trendWeightKg - exact.trendWeightKg)
     }
 
     // MARK: Rates (7d True WoW & 30d)
@@ -747,5 +814,120 @@ enum TrendEngine {
         }
 
         return segments
+    }
+
+    // MARK: Monthly Analytics (Single Source of Truth)
+
+    private static let monthFullFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MMMM yyyy"
+        return fmt
+    }()
+
+    private static let monthShortFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MMM"
+        return fmt
+    }()
+
+    private static let monthShortYearFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MMM ''yy"
+        return fmt
+    }()
+
+    static func monthStart(for date: Date) -> Date {
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.year, .month], from: date)
+        return cal.date(from: comps) ?? date
+    }
+
+    static func monthKey(for date: Date) -> String {
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.year, .month], from: date)
+        return String(format: "%04d-%02d", comps.year ?? 0, comps.month ?? 0)
+    }
+
+    /// Computes metrics for every calendar month present in `points` (sorted oldest -> newest) in O(N) time.
+    static func computeMonthlyMetrics(from points: [TrendPoint]) -> [MonthlyMetrics] {
+        guard !points.isEmpty else { return [] }
+
+        let cal = Calendar.current
+        var grouped: [String: (start: Date, items: [TrendPoint])] = [:]
+
+        for pt in points {
+            let key = monthKey(for: pt.date)
+            if var bucket = grouped[key] {
+                bucket.items.append(pt)
+                grouped[key] = bucket
+            } else {
+                grouped[key] = (monthStart(for: pt.date), [pt])
+            }
+        }
+
+        let orderedBuckets = grouped.sorted { $0.value.start < $1.value.start }
+        let distinctYears = Set(orderedBuckets.map { cal.component(.year, from: $0.value.start) })
+        let includeYearOnBar = distinctYears.count > 1
+
+        var results: [MonthlyMetrics] = []
+        results.reserveCapacity(orderedBuckets.count)
+
+        var priorClosingPoint: TrendPoint? = nil
+
+        for (key, bucket) in orderedBuckets {
+            // `points` is already sorted ascending by date; items appended in order preserve sort order.
+            let monthPts = bucket.items
+            guard let firstPt = monthPts.first, let lastPt = monthPts.last else { continue }
+
+            // Use the closing trend point from the previous month as the opening baseline when available
+            let startTrendKg = priorClosingPoint?.trendWeightKg ?? firstPt.trendWeightKg
+            let baselineDate = priorClosingPoint?.date ?? firstPt.date
+
+            let endTrendKg = lastPt.trendWeightKg
+            let netChangeKg = endTrendKg - startTrendKg
+            let pctChange = startTrendKg > 0 ? (netChangeKg / startTrendKg) * 100.0 : 0.0
+
+            var lowKg = firstPt.rawWeightKg
+            var highKg = firstPt.rawWeightKg
+            var sumFluct = 0.0
+            var uniqueDaysSet: Set<Date> = []
+
+            for pt in monthPts {
+                if pt.rawWeightKg < lowKg { lowKg = pt.rawWeightKg }
+                if pt.rawWeightKg > highKg { highKg = pt.rawWeightKg }
+                sumFluct += abs(pt.deltaKg)
+                uniqueDaysSet.insert(cal.startOfDay(for: pt.date))
+            }
+
+            let elapsedDays = max(1.0, lastPt.date.timeIntervalSince(baselineDate) / 86400.0)
+            let weeklyRateKg = (netChangeKg / elapsedDays) * 7.0
+            let totalDays = cal.range(of: .day, in: .month, for: bucket.start)?.count ?? 30
+            let avgFluct = sumFluct / Double(max(1, monthPts.count))
+
+            results.append(MonthlyMetrics(
+                id: key,
+                monthStart: bucket.start,
+                fullTitle: monthFullFormatter.string(from: bucket.start),
+                shortLabel: monthShortFormatter.string(from: bucket.start),
+                barAxisLabel: includeYearOnBar
+                    ? monthShortYearFormatter.string(from: bucket.start)
+                    : monthShortFormatter.string(from: bucket.start),
+                points: monthPts,
+                startTrendKg: startTrendKg,
+                endTrendKg: endTrendKg,
+                netChangeKg: netChangeKg,
+                bodyWeightPctChange: pctChange,
+                monthLowKg: lowKg,
+                monthHighKg: highKg,
+                weeklyRateKg: weeklyRateKg,
+                daysWeighed: uniqueDaysSet.count,
+                totalDaysInMonth: totalDays,
+                avgFluctuationKg: avgFluct
+            ))
+
+            priorClosingPoint = lastPt
+        }
+
+        return results
     }
 }

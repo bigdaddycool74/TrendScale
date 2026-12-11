@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import SwiftData
 import UniformTypeIdentifiers
 
 // MARK: - Transferable CSV Document for ShareLink
@@ -24,13 +25,6 @@ struct CSVImportRow {
     let note: String
     let appleHealthId: String?
     let source: String
-}
-
-struct CSVImportSummary {
-    let detectedFormat: String
-    let importedCount: Int
-    let skippedDuplicates: Int
-    let skippedInvalid: Int
 }
 
 // MARK: - CSV Service
@@ -307,5 +301,55 @@ enum CSVService {
             return Date(timeIntervalSince1970: seconds)
         }
         return nil
+    }
+
+    // MARK: Shared File Importer Handler
+
+    static func importFromFileResult(
+        _ result: Result<[URL], Error>,
+        into profile: UserProfile,
+        context: ModelContext
+    ) -> (title: String, message: String)? {
+        switch result {
+        case .failure(let error):
+            return ("Import Failed", error.localizedDescription)
+
+        case .success(let urls):
+            guard let url = urls.first else { return nil }
+            let didStartAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if didStartAccess { url.stopAccessingSecurityScopedResource() }
+            }
+
+            do {
+                let rawText = try String(contentsOf: url, encoding: .utf8)
+                let parsed = parseCSV(rawText, fallbackUnit: profile.weightUnit)
+                let dedup = deduplicate(rows: parsed.rows, existingEntries: profile.entries ?? [])
+
+                var profileEntries = profile.entries ?? []
+                for row in dedup.uniqueRows {
+                    let entry = WeightEntry(
+                        weightKg: row.weightKg,
+                        date: row.date,
+                        note: row.note,
+                        appleHealthId: row.appleHealthId,
+                        source: row.source,
+                        profile: profile
+                    )
+                    context.insert(entry)
+                    profileEntries.append(entry)
+                }
+                profile.entries = profileEntries
+                try context.save()
+                WidgetSnapshotSync.publish(for: profile)
+
+                return (
+                    "Import Complete (\(parsed.formatName))",
+                    "Imported \(dedup.uniqueRows.count) weigh-in(s). Skipped \(dedup.skippedDuplicates) duplicate(s) and \(parsed.invalidCount) unrecognized row(s)."
+                )
+            } catch {
+                return ("Could Not Read File", error.localizedDescription)
+            }
+        }
     }
 }
