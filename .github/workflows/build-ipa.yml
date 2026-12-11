@@ -87,6 +87,121 @@ jobs:
           rm -rf Payload
           ls -lh dist/TrendScale.ipa
 
+      - name: Stage FlareStore Repo & IPA for Oracle VPS
+        if: github.event_name != 'pull_request'
+        env:
+          REPO_SECRET_PATH: ${{ secrets.REPO_SECRET_PATH }}
+        run: |
+          set -euo pipefail
+
+          CLEAN_SECRET_PATH="$REPO_SECRET_PATH"
+          CLEAN_SECRET_PATH="${CLEAN_SECRET_PATH#/opt/flarestore-repo/}"
+          CLEAN_SECRET_PATH="${CLEAN_SECRET_PATH#opt/flarestore-repo/}"
+          CLEAN_SECRET_PATH="${CLEAN_SECRET_PATH#/}"
+          CLEAN_SECRET_PATH="${CLEAN_SECRET_PATH%/}"
+          while [[ "$CLEAN_SECRET_PATH" == /* ]]; do CLEAN_SECRET_PATH="${CLEAN_SECRET_PATH#/}"; done
+          while [[ "$CLEAN_SECRET_PATH" == */ ]]; do CLEAN_SECRET_PATH="${CLEAN_SECRET_PATH%/}"; done
+
+          if [ -z "$CLEAN_SECRET_PATH" ]; then
+            echo "::error::REPO_SECRET_PATH secret is missing or empty after cleaning; cannot determine VPS subfolder."
+            exit 1
+          fi
+          echo "::add-mask::$CLEAN_SECRET_PATH"
+          echo "CLEAN_SECRET_PATH=$CLEAN_SECRET_PATH" >> "$GITHUB_ENV"
+
+          IPA_PATH="dist/TrendScale.ipa"
+          if [ ! -f "$IPA_PATH" ]; then
+            echo "::error::$IPA_PATH not found"
+            exit 1
+          fi
+
+          PLIST="build/Build/Products/Release-iphoneos/TrendScale.app/Info.plist"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST" 2>/dev/null || true)
+          SHORT_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST" 2>/dev/null || true)
+          BUILD_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST" 2>/dev/null || true)
+          BUNDLE_ID="${BUNDLE_ID:-com.trendscale.app}"
+          SHORT_VER="${SHORT_VER:-${{ steps.version.outputs.version }}}"
+          BUILD_VER="${BUILD_VER:-${{ steps.version.outputs.build }}}"
+          IPA_SIZE=$(stat -f%z "$IPA_PATH")
+          echo "Bundle: $BUNDLE_ID  Version: $SHORT_VER ($BUILD_VER)  Size: $IPA_SIZE bytes"
+
+          rm -rf vps-deploy
+          mkdir -p vps-deploy/ipas
+          IPA_NAME="TrendScale-${SHORT_VER}.ipa"
+          cp "$IPA_PATH" "vps-deploy/ipas/$IPA_NAME"
+
+          BASE_URL="https://repo.bigdaddycool74.duckdns.org/${CLEAN_SECRET_PATH}"
+
+          ICON_SRC=$(find TrendScale/Assets.xcassets -name 'AppIcon.png' -print -quit 2>/dev/null || true)
+          ICON_JSON=""
+          if [ -n "$ICON_SRC" ]; then
+            W=$(sips -g pixelWidth "$ICON_SRC" | awk '/pixelWidth/{print $2}')
+            H=$(sips -g pixelHeight "$ICON_SRC" | awk '/pixelHeight/{print $2}')
+            ALPHA=$(sips -g hasAlpha "$ICON_SRC" | awk '/hasAlpha/{print $2}')
+            if [ "$W" = "1024" ] && [ "$H" = "1024" ] && [ "$ALPHA" = "no" ]; then
+              cp "$ICON_SRC" vps-deploy/icon.png
+              ICON_JSON="$BASE_URL/icon.png"
+            else
+              echo "AppIcon.png skipped (${W}x${H}, hasAlpha=$ALPHA)"
+            fi
+          fi
+
+          VERSION_DATE=$(date -u +%Y-%m-%d)
+          export BASE_URL BUNDLE_ID SHORT_VER BUILD_VER IPA_SIZE IPA_NAME ICON_JSON VERSION_DATE
+          python3 - <<'PY'
+          import json, os
+          e = os.environ
+          base = e["BASE_URL"]
+          icon = e["ICON_JSON"]
+          app = {
+              "name": "TrendScale",
+              "bundleIdentifier": e["BUNDLE_ID"],
+              "developerName": "TrendScale",
+              "subtitle": "TrendScale",
+              "localizedDescription": "TrendScale",
+              "version": e["SHORT_VER"],
+              "versionDate": e["VERSION_DATE"],
+              "downloadURL": f"{base}/ipas/{e['IPA_NAME']}",
+              "size": int(e["IPA_SIZE"]),
+              "versions": [{
+                  "version": e["SHORT_VER"],
+                  "buildVersion": e["BUILD_VER"],
+                  "date": e["VERSION_DATE"],
+                  "downloadURL": f"{base}/ipas/{e['IPA_NAME']}",
+                  "size": int(e["IPA_SIZE"]),
+              }],
+              "screenshots": [],
+          }
+          if icon:
+              app["iconURL"] = icon
+          repo = {
+              "name": "FlareStore",
+              "identifier": "com.flarestore.trendscale",
+              "sourceURL": f"{base}/repo.json",
+              "apps": [app],
+              "news": [],
+          }
+          if icon:
+              repo["iconURL"] = icon
+          with open("vps-deploy/repo.json", "w") as f:
+              json.dump(repo, f, indent=2)
+          PY
+          cat vps-deploy/repo.json
+          find vps-deploy -type f
+
+      - name: Deploy IPA & repo.json to Oracle VPS (FlareStore)
+        if: github.event_name != 'pull_request'
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST || secrets.VPS_HOS }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          source: "vps-deploy/*"
+          target: "/opt/flarestore-repo/${{ env.CLEAN_SECRET_PATH }}"
+          strip_components: 1
+          overwrite: true
+
       - name: Upload TrendScale.ipa artifact
         uses: actions/upload-artifact@v4
         with:
