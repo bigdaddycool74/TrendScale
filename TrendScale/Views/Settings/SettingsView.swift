@@ -17,6 +17,7 @@ struct SettingsView: View {
         case milestones
         case smoothing
         case appearance
+        case reminders
         case unitsPrivacy
         case syncData
 
@@ -24,6 +25,7 @@ struct SettingsView: View {
     }
 
     @State private var healthKit = HealthKitManager.shared
+    @State private var notificationManager = NotificationManager.shared
     /// All sections default to collapsed so Settings fits cleanly on a single screen.
     @State private var expandedSections: Set<CollapsibleSection> = []
     @State private var editingProfile: UserProfile? = nil
@@ -149,6 +151,21 @@ struct SettingsView: View {
                         }
 
                         SettingsAccordionRow(
+                            icon: "bell.badge.fill",
+                            iconColor: Color(hex: 0xF97316),
+                            title: "Reminders",
+                            subtitle: remindersSubtitle,
+                            accent: accent,
+                            isExpanded: expandedSections.contains(.reminders),
+                            onToggle: { toggleSection(.reminders) }
+                        ) {
+                            RemindersSectionBody(
+                                notificationManager: notificationManager,
+                                accent: accent
+                            )
+                        }
+
+                        SettingsAccordionRow(
                             icon: "lock.shield.fill",
                             iconColor: AmoledPalette.positiveGreen,
                             title: "Units & Privacy",
@@ -212,6 +229,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.large)
             .onAppear {
+                notificationManager.refreshAuthorizationStatus()
                 if !didSyncFields {
                     didSyncFields = true
                     syncNumericFields()
@@ -302,6 +320,13 @@ struct SettingsView: View {
         } else {
             return "Fixed Steps • \(unit.format(activeProfile.milestoneFixedStepKg, includeUnit: true, decimals: 1))"
         }
+    }
+
+    private var remindersSubtitle: String {
+        if notificationManager.isEnabled {
+            return "Daily • \(notificationManager.formattedTime)"
+        }
+        return "Off"
     }
 
     private var unitsPrivacySubtitle: String {

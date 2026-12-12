@@ -319,7 +319,91 @@ struct AppearanceSectionBody: View {
     }
 }
 
-// MARK: - 5. Units & Privacy Section Body
+// MARK: - 5. Reminders Section Body (Daily Morning Weigh-In Reminder)
+
+struct RemindersSectionBody: View {
+    let notificationManager: NotificationManager
+    let accent: Color
+
+    private var enabledBinding: Binding<Bool> {
+        Binding(
+            get: { notificationManager.isEnabled },
+            set: { notificationManager.setEnabled($0) }
+        )
+    }
+
+    private var timeBinding: Binding<Date> {
+        Binding(
+            get: { notificationManager.reminderDate },
+            set: { notificationManager.updateTime($0) }
+        )
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Toggle(isOn: enabledBinding) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Morning Weigh-In Reminder")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AmoledPalette.primaryText)
+                    Text("Daily notification that opens directly into + Log Weight")
+                        .font(.caption2)
+                        .foregroundStyle(AmoledPalette.mutedText)
+                }
+            }
+            .tint(accent)
+            .padding(11)
+            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            if notificationManager.isEnabled {
+                HStack {
+                    Label("Reminder Time", systemImage: "clock.fill")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AmoledPalette.primaryText)
+                    Spacer()
+                    DatePicker(
+                        "Reminder Time",
+                        selection: timeBinding,
+                        displayedComponents: .hourAndMinute
+                    )
+                    .labelsHidden()
+                    .tint(accent)
+                }
+                .padding(11)
+                .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+
+            if notificationManager.permissionDenied {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(AmoledPalette.warningAmber)
+                        Text("Notifications are currently disabled for TrendScale in iOS Settings.")
+                            .font(.caption2)
+                            .foregroundStyle(AmoledPalette.warningAmber)
+                    }
+
+                    Button {
+                        notificationManager.openSystemSettings()
+                    } label: {
+                        Text("Open iOS Settings")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(accent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(10)
+                .background(AmoledPalette.warningAmber.opacity(0.10), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            }
+        }
+    }
+}
+
+// MARK: - 6. Units & Privacy Section Body
 
 struct UnitsPrivacySectionBody: View {
     let activeProfile: UserProfile

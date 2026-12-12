@@ -55,11 +55,43 @@ struct BMISummary {
     let categories: [BMICategoryInfo]
 }
 
+enum TrendMomentum: String {
+    case accelerating
+    case steady
+    case slowing
+
+    var label: String {
+        switch self {
+        case .accelerating: return "Accelerating"
+        case .steady:       return "Steady"
+        case .slowing:      return "Slowing"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .accelerating: return "bolt.fill"
+        case .steady:       return "equal.circle.fill"
+        case .slowing:      return "tortoise.fill"
+        }
+    }
+}
+
+struct PersonalRecords {
+    let best7DayDropKg: Double?
+    let best7DayDropDate: Date?
+    let longestFavorableTrendDays: Int
+}
+
 struct PredictionSummary {
     let effectiveWeeklyRateKg: Double
+    let rate7dKg: Double?
+    let rate30dKg: Double?
     let isMovingTowardGoal: Bool
     let nextMilestoneETA: Date?
+    let nextMilestoneETARange: ClosedRange<Date>?
     let finalGoalETA: Date?
+    let finalGoalETARange: ClosedRange<Date>?
     let commitmentRequiredWeeklyRateKg: Double?
     let commitmentWeeksRemaining: Double?
     let commitmentDeltaVsCurrentKg: Double?
@@ -97,7 +129,11 @@ struct TrendSummary {
     let rawNetChangeKg: Double?
     let weeklyRate7dKg: Double?
     let isWeeklyRate7dTrueWoW: Bool
+    let weeklyRate14dKg: Double?
     let weeklyRate30dKg: Double?
+    let weeklyRate90dKg: Double?
+    let momentum: TrendMomentum?
+    let personalRecords: PersonalRecords
     let isLosingGoal: Bool
     let milestones: [WeightMilestone]
     let isNewLowRecord: Bool
@@ -162,7 +198,11 @@ enum TrendEngine {
                 rawNetChangeKg: nil,
                 weeklyRate7dKg: nil,
                 isWeeklyRate7dTrueWoW: false,
+                weeklyRate14dKg: nil,
                 weeklyRate30dKg: nil,
+                weeklyRate90dKg: nil,
+                momentum: nil,
+                personalRecords: PersonalRecords(best7DayDropKg: nil, best7DayDropDate: nil, longestFavorableTrendDays: 0),
                 isLosingGoal: (profile.startWeightKg ?? profile.goalWeightKg) >= profile.goalWeightKg,
                 milestones: [],
                 isNewLowRecord: false,
@@ -189,11 +229,13 @@ enum TrendEngine {
             ? recent10d.map(\.rawWeightKg).min()
             : recent10d.map(\.rawWeightKg).max()
 
-        // True Week-over-Week (7d vs prior 7d) Rate
+        // Multi-window rates (7d, 14d, 30d, 90d)
         let (rate7d, isTrueWoW) = computeWeeklyRate7d(points: workingPoints)
-
-        // 30-Day Rate (kg/week)
+        let rate14d = computeWeeklyRate(days: 14, minFallbackDays: 3.0, points: workingPoints)
         let rate30d = computeWeeklyRate30d(points: workingPoints)
+        let rate90d = computeWeeklyRate(days: 90, minFallbackDays: 21.0, points: workingPoints)
+        let momentum = computeMomentum(rate7d: rate7d, rate30d: rate30d, isLosingGoal: isLosingGoal)
+        let personalRecords = computePersonalRecords(points: workingPoints, isLosingGoal: isLosingGoal)
 
         // Milestones (aligned with latest scale weight so new lows immediately advance progress)
         let milestones = computeMilestones(
@@ -220,6 +262,8 @@ enum TrendEngine {
             goalKg: goalKg,
             nextMilestoneKg: milestones.first(where: { !$0.isCompleted })?.targetWeightKg,
             weeklyRateKg: effectiveRate,
+            rate7dKg: rate7d,
+            rate30dKg: rate30d,
             isLosingGoal: isLosingGoal,
             commitmentTargetDate: profile.commitmentTargetDate,
             referenceDate: latest.date
@@ -253,7 +297,11 @@ enum TrendEngine {
             rawNetChangeKg: rawNetChangeKg,
             weeklyRate7dKg: rate7d,
             isWeeklyRate7dTrueWoW: isTrueWoW,
+            weeklyRate14dKg: rate14d,
             weeklyRate30dKg: rate30d,
+            weeklyRate90dKg: rate90d,
+            momentum: momentum,
+            personalRecords: personalRecords,
             isLosingGoal: isLosingGoal,
             milestones: milestones,
             isNewLowRecord: isNewLowRecord,
@@ -539,17 +587,99 @@ enum TrendEngine {
     }
 
     private static func computeWeeklyRate30d(points: [TrendPoint]) -> Double? {
-        guard let latest = points.last, points.count >= 2 else { return nil }
-        let targetDate = latest.date.addingTimeInterval(-30 * 86400)
+        computeWeeklyRate(days: 30, minFallbackDays: 2.0, points: points)
+    }
 
-        if let prior30d = interpolatedTrend(at: targetDate, in: points) {
-            return ((latest.trendWeightKg - prior30d) / 30.0) * 7.0
+    private static func computeWeeklyRate(days windowDays: Int, minFallbackDays: Double, points: [TrendPoint]) -> Double? {
+        guard let latest = points.last, points.count >= 2 else { return nil }
+        let targetDate = latest.date.addingTimeInterval(-Double(windowDays) * 86400)
+
+        if let priorTrend = interpolatedTrend(at: targetDate, in: points) {
+            return ((latest.trendWeightKg - priorTrend) / Double(windowDays)) * 7.0
         }
 
         guard let oldest = points.first else { return nil }
-        let days = latest.date.timeIntervalSince(oldest.date) / 86400.0
-        guard days >= 2.0 else { return nil }
-        return ((latest.trendWeightKg - oldest.trendWeightKg) / days) * 7.0
+        let availableDays = latest.date.timeIntervalSince(oldest.date) / 86400.0
+        guard availableDays >= minFallbackDays else { return nil }
+        return ((latest.trendWeightKg - oldest.trendWeightKg) / availableDays) * 7.0
+    }
+
+    private static func computeMomentum(rate7d: Double?, rate30d: Double?, isLosingGoal: Bool) -> TrendMomentum? {
+        guard let r7 = rate7d, let r30 = rate30d else { return nil }
+        let prog7 = isLosingGoal ? -r7 : r7
+        let prog30 = isLosingGoal ? -r30 : r30
+        let diff = prog7 - prog30
+
+        if diff >= 0.12 && prog7 > 0.05 {
+            return .accelerating
+        } else if diff <= -0.12 {
+            return .slowing
+        } else {
+            return .steady
+        }
+    }
+
+    private static func computePersonalRecords(points: [TrendPoint], isLosingGoal: Bool) -> PersonalRecords {
+        guard points.count >= 2 else {
+            return PersonalRecords(best7DayDropKg: nil, best7DayDropDate: nil, longestFavorableTrendDays: 0)
+        }
+
+        // 1. Best 7-Day Drop (or Gain if gaining goal) across rolling 7-day trend windows
+        var bestDelta: Double? = nil
+        var bestDate: Date? = nil
+
+        for pt in points {
+            let sevenDaysEarlier = pt.date.addingTimeInterval(-7 * 86400)
+            guard let prior7d = interpolatedTrend(at: sevenDaysEarlier, in: points) else { continue }
+            let delta = pt.trendWeightKg - prior7d
+            let isFavorable = isLosingGoal ? delta < -0.05 : delta > 0.05
+            guard isFavorable else { continue }
+
+            if let existing = bestDelta {
+                let isBetter = isLosingGoal ? (delta < existing) : (delta > existing)
+                if isBetter {
+                    bestDelta = delta
+                    bestDate = pt.date
+                }
+            } else {
+                bestDelta = delta
+                bestDate = pt.date
+            }
+        }
+
+        // 2. Longest Downward (or Favorable) Trend streak in calendar days
+        var longestDays = 0
+        var runStart: Date? = nil
+        var runEnd: Date? = nil
+
+        for i in 1..<points.count {
+            let prev = points[i - 1]
+            let curr = points[i]
+            let diff = curr.trendWeightKg - prev.trendWeightKg
+            let isFavorableStep = isLosingGoal ? (diff <= 0.005) : (diff >= -0.005)
+
+            if isFavorableStep {
+                if runStart == nil {
+                    runStart = prev.date
+                }
+                runEnd = curr.date
+                if let start = runStart, let end = runEnd {
+                    let spanDays = Int(floor(end.timeIntervalSince(start) / 86400.0))
+                    if spanDays > longestDays {
+                        longestDays = spanDays
+                    }
+                }
+            } else {
+                runStart = nil
+                runEnd = nil
+            }
+        }
+
+        return PersonalRecords(
+            best7DayDropKg: bestDelta,
+            best7DayDropDate: bestDate,
+            longestFavorableTrendDays: longestDays
+        )
     }
 
     // MARK: Milestones
@@ -657,6 +787,8 @@ enum TrendEngine {
         goalKg: Double,
         nextMilestoneKg: Double?,
         weeklyRateKg: Double?,
+        rate7dKg: Double?,
+        rate30dKg: Double?,
         isLosingGoal: Bool,
         commitmentTargetDate: Date?,
         referenceDate: Date
@@ -665,23 +797,31 @@ enum TrendEngine {
         let remainingToGoal = goalKg - currentTrendKg
         let isMovingTowardGoal = (remainingToGoal < 0 && rate < -0.02) || (remainingToGoal > 0 && rate > 0.02)
 
-        var nextMilestoneETA: Date? = nil
-        var finalGoalETA: Date? = nil
-
-        if isMovingTowardGoal {
-            let dailyRate = rate / 7.0
-            if let nextTarget = nextMilestoneKg {
-                let remMilestone = nextTarget - currentTrendKg
-                let daysToMilestone = remMilestone / dailyRate
-                if daysToMilestone > 0 && daysToMilestone < 3650 {
-                    nextMilestoneETA = referenceDate.addingTimeInterval(daysToMilestone * 86400)
-                }
-            }
-            let daysToGoal = remainingToGoal / dailyRate
-            if daysToGoal > 0 && daysToGoal < 3650 {
-                finalGoalETA = referenceDate.addingTimeInterval(daysToGoal * 86400)
-            }
+        func etaDate(to targetKg: Double, atWeeklyRate weeklyRate: Double) -> Date? {
+            let rem = targetKg - currentTrendKg
+            let movingToward = (rem < 0 && weeklyRate < -0.02) || (rem > 0 && weeklyRate > 0.02)
+            guard movingToward else { return nil }
+            let days = rem / (weeklyRate / 7.0)
+            guard days > 0 && days < 3650 else { return nil }
+            return referenceDate.addingTimeInterval(days * 86400)
         }
+
+        func etaRange(to targetKg: Double) -> ClosedRange<Date>? {
+            let candidates = [rate7dKg, rate30dKg].compactMap { r -> Date? in
+                guard let r else { return nil }
+                return etaDate(to: targetKg, atWeeklyRate: r)
+            }
+            guard candidates.count == 2 else { return nil }
+            let earlier = min(candidates[0], candidates[1])
+            let later = max(candidates[0], candidates[1])
+            guard later.timeIntervalSince(earlier) >= 86400 else { return nil }
+            return earlier...later
+        }
+
+        let nextMilestoneETA: Date? = nextMilestoneKg.flatMap { etaDate(to: $0, atWeeklyRate: rate) }
+        let nextMilestoneETARange: ClosedRange<Date>? = nextMilestoneKg.flatMap { etaRange(to: $0) }
+        let finalGoalETA: Date? = etaDate(to: goalKg, atWeeklyRate: rate)
+        let finalGoalETARange: ClosedRange<Date>? = etaRange(to: goalKg)
 
         var requiredWeeklyRate: Double? = nil
         var weeksRemaining: Double? = nil
@@ -700,9 +840,13 @@ enum TrendEngine {
 
         return PredictionSummary(
             effectiveWeeklyRateKg: rate,
+            rate7dKg: rate7dKg,
+            rate30dKg: rate30dKg,
             isMovingTowardGoal: isMovingTowardGoal,
             nextMilestoneETA: nextMilestoneETA,
+            nextMilestoneETARange: nextMilestoneETARange,
             finalGoalETA: finalGoalETA,
+            finalGoalETARange: finalGoalETARange,
             commitmentRequiredWeeklyRateKg: requiredWeeklyRate,
             commitmentWeeksRemaining: weeksRemaining,
             commitmentDeltaVsCurrentKg: deltaVsCurrent

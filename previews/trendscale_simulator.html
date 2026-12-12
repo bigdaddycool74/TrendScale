@@ -892,6 +892,10 @@ const state = {
   activeProfileId: 'p1',
   predictionTab: 'eta',
   simDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+  simCustomRateKg: null,
+  showExpandedRates: false,
+  reminderEnabled: false,
+  reminderTime: '07:30',
   showAllMilestones: false,
   showBMIThresholds: false,
   timeframe: '90D',
@@ -1129,15 +1133,57 @@ function analyze(p) {
     if (days >= 1) rate7d = ((latest.trendKg - ref.trendKg) / days) * 7;
   }
 
-  // 30d Rate
-  let rate30d = null;
-  const p30 = interpTrend(latest.ts - 30 * 86400000, working);
-  if (p30 != null) {
-    rate30d = ((latest.trendKg - p30) / 30) * 7;
-  } else if (working.length >= 2) {
-    const days = (latest.ts - working[0].ts) / 86400000;
-    if (days >= 2) rate30d = ((latest.trendKg - working[0].trendKg) / days) * 7;
+  // Multi-window Rates (14d, 30d, 90d)
+  const calcWindowRate = (daysWin, minFallback) => {
+    const prior = interpTrend(latest.ts - daysWin * 86400000, working);
+    if (prior != null) return ((latest.trendKg - prior) / daysWin) * 7;
+    if (working.length >= 2) {
+      const avail = (latest.ts - working[0].ts) / 86400000;
+      if (avail >= minFallback) return ((latest.trendKg - working[0].trendKg) / avail) * 7;
+    }
+    return null;
+  };
+  const rate14d = calcWindowRate(14, 3);
+  const rate30d = calcWindowRate(30, 2);
+  const rate90d = calcWindowRate(90, 21);
+
+  // Momentum (7d vs 30d)
+  let momentum = null;
+  if (rate7d != null && rate30d != null) {
+    const prog7 = isLosing ? -rate7d : rate7d;
+    const prog30 = isLosing ? -rate30d : rate30d;
+    const diff = prog7 - prog30;
+    if (diff >= 0.12 && prog7 > 0.05) momentum = { id: 'acc', label: 'Accelerating', icon: '⚡', cls: 'green' };
+    else if (diff <= -0.12) momentum = { id: 'slow', label: 'Slowing', icon: '🐢', cls: 'amber' };
+    else momentum = { id: 'steady', label: 'Steady', icon: '≈', cls: '' };
   }
+
+  // Personal Records
+  let best7dDropKg = null, best7dDropDate = null, longestTrendDays = 0;
+  for (const pt of working) {
+    const prior7 = interpTrend(pt.ts - 7 * 86400000, working);
+    if (prior7 == null) continue;
+    const d = pt.trendKg - prior7;
+    const fav = isLosing ? d < -0.05 : d > 0.05;
+    if (!fav) continue;
+    if (best7dDropKg == null || (isLosing ? d < best7dDropKg : d > best7dDropKg)) {
+      best7dDropKg = d;
+      best7dDropDate = pt.date;
+    }
+  }
+  let runStart = null;
+  for (let i = 1; i < working.length; i++) {
+    const diff = working[i].trendKg - working[i - 1].trendKg;
+    const favStep = isLosing ? diff <= 0.005 : diff >= -0.005;
+    if (favStep) {
+      if (runStart == null) runStart = working[i - 1].ts;
+      const spanDays = Math.floor((working[i].ts - runStart) / 86400000);
+      if (spanDays > longestTrendDays) longestTrendDays = spanDays;
+    } else {
+      runStart = null;
+    }
+  }
+  const personalRecords = { best7dDropKg, best7dDropDate, longestTrendDays };
 
   // Milestones
   const totalSpan = Math.abs(startKg - goalKg);
@@ -1189,21 +1235,30 @@ function analyze(p) {
     }
   }
 
-  // Predictions
+  // Predictions with Confidence Range (7d vs 30d)
   const effRate = rate30d != null ? rate30d : (rate7d || 0);
   const remGoal = goalKg - latest.trendKg;
   const movingToward = (remGoal < 0 && effRate < -0.02) || (remGoal > 0 && effRate > 0.02);
   const nextMilestone = milestones.find(m => !m.isCompleted) || null;
-  let nextMilestoneETA = null, finalGoalETA = null;
-  if (movingToward) {
-    const daily = effRate / 7;
-    if (nextMilestone) {
-      const dm = (nextMilestone.targetKg - latest.trendKg) / daily;
-      if (dm > 0 && dm < 3650) nextMilestoneETA = new Date(latest.ts + dm * 86400000);
-    }
-    const dg = remGoal / daily;
-    if (dg > 0 && dg < 3650) finalGoalETA = new Date(latest.ts + dg * 86400000);
-  }
+  const etaFor = (targetKg, weeklyRate) => {
+    if (weeklyRate == null) return null;
+    const rem = targetKg - latest.trendKg;
+    if (!((rem < 0 && weeklyRate < -0.02) || (rem > 0 && weeklyRate > 0.02))) return null;
+    const days = rem / (weeklyRate / 7);
+    return (days > 0 && days < 3650) ? new Date(latest.ts + days * 86400000) : null;
+  };
+  const etaRangeFor = (targetKg) => {
+    const d1 = etaFor(targetKg, rate7d);
+    const d2 = etaFor(targetKg, rate30d);
+    if (!d1 || !d2) return null;
+    const lo = d1 < d2 ? d1 : d2;
+    const hi = d1 < d2 ? d2 : d1;
+    return (hi - lo) >= 86400000 ? [lo, hi] : null;
+  };
+  const nextMilestoneETA = nextMilestone ? etaFor(nextMilestone.targetKg, effRate) : null;
+  const nextMilestoneETARange = nextMilestone ? etaRangeFor(nextMilestone.targetKg) : null;
+  const finalGoalETA = etaFor(goalKg, effRate);
+  const finalGoalETARange = etaRangeFor(goalKg);
 
   // BMI (WHO & NHS)
   const hM = Math.max(1.0, (Number(p.heightCm) || 175) / 100);
@@ -1229,8 +1284,8 @@ function analyze(p) {
 
   return {
     allPts, activePts, latest, startKg, goalKg, isLosing, netChangeKg, tenDayBestKg,
-    rate7d, isTrueWoW, rate30d, effRate, movingToward,
-    milestones, nextMilestone, isNewLow, nextMilestoneETA, finalGoalETA,
+    rate7d, isTrueWoW, rate14d, rate30d, rate90d, momentum, personalRecords, effRate, movingToward,
+    milestones, nextMilestone, isNewLow, nextMilestoneETA, nextMilestoneETARange, finalGoalETA, finalGoalETARange,
     bmi: { val: bmiVal, curCat, cats, highestKg, healthyMinKg: 18.5 * h2, healthyMaxKg: 25 * h2 }
   };
 }
@@ -1551,54 +1606,105 @@ function renderSummary(p, s) {
       </div>`;
   }
 
-  // 3. Weekly Rate Card
-  const r7Fav = s.rate7d != null && (s.isLosing ? s.rate7d <= 0 : s.rate7d >= 0);
-  const r30Fav = s.rate30d != null && (s.isLosing ? s.rate30d <= 0 : s.rate30d >= 0);
+  // 3. Weekly Rate Card (Momentum Badge + Multi-Window Pace + Personal Records)
+  const rateCol = r => r == null ? 'var(--text-muted)' : (Math.abs(r) < 0.03 ? 'var(--text)' : ((s.isLosing ? r <= 0 : r >= 0) ? 'var(--green)' : 'var(--red)'));
+  const fmtWinNum = r => {
+    if (r == null) return '—';
+    const v = u === 'kg' ? r : r * LBS_PER_KG;
+    return `${v > 0.005 ? '+' : ''}${v.toFixed(2)}`;
+  };
+  const fmtStreak = d => d >= 14 ? `${Math.floor(d / 7)}w ${d % 7 ? (d % 7) + 'd' : ''}`.trim() : (d > 0 ? `${d}d` : '—');
+  const pr = s.personalRecords;
   const rateCard = `
     <div class="card">
       <div class="card-header">
         <div class="card-title-group"><span class="card-icon">⚡</span><span class="card-title">Weekly Rate</span></div>
+        ${s.momentum ? `<span class="badge ${s.momentum.cls}">${s.momentum.icon} ${s.momentum.label}</span>` : ''}
       </div>
       <div class="metric-grid-2">
         <div class="mini-tile">
           <div class="mini-tile-label">7-Day Rate</div>
-          <div class="mini-tile-val" style="font-size:14px;color:${s.rate7d == null ? 'var(--text-muted)' : (r7Fav ? 'var(--green)' : 'var(--red)')}">${formatRate(s.rate7d, u)}</div>
+          <div class="mini-tile-val" style="font-size:14px;color:${rateCol(s.rate7d)}">${formatRate(s.rate7d, u)}</div>
           <div class="mini-tile-sub">${s.isTrueWoW ? '7d avg vs prior 7d' : 'Recent pace'}</div>
         </div>
         <div class="mini-tile">
           <div class="mini-tile-label">30-Day Rate</div>
-          <div class="mini-tile-val" style="font-size:14px;color:${s.rate30d == null ? 'var(--text-muted)' : (r30Fav ? 'var(--green)' : 'var(--red)')}">${formatRate(s.rate30d, u)}</div>
+          <div class="mini-tile-val" style="font-size:14px;color:${rateCol(s.rate30d)}">${formatRate(s.rate30d, u)}</div>
           <div class="mini-tile-sub">Trailing 30d trend</div>
         </div>
       </div>
+      <button class="soft-btn" style="margin-top:10px" onclick="state.showExpandedRates=!state.showExpandedRates;render()">
+        ${state.showExpandedRates ? 'Hide Multi-Window Pace & Records ▲' : 'Multi-Window Pace & Records ▼'}
+      </button>
+      ${state.showExpandedRates ? `
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px">
+          ${[['7D', s.rate7d], ['14D', s.rate14d], ['30D', s.rate30d], ['90D', s.rate90d]].map(([lbl, rv]) => `
+            <div class="mini-tile" style="text-align:center;padding:7px 4px">
+              <div style="font-size:9px;font-weight:700;color:var(--text-muted)">${lbl}</div>
+              <div style="font-size:12px;font-weight:800;color:${rateCol(rv)};font-variant-numeric:tabular-nums">${fmtWinNum(rv)}</div>
+              <div style="font-size:8.5px;color:var(--text-muted)">${u === 'kg' ? 'kg/wk' : 'lb/wk'}</div>
+            </div>`).join('')}
+        </div>
+        <div class="metric-grid-2" style="margin-top:8px">
+          <div class="mini-tile">
+            <div class="mini-tile-label">🔥 ${s.isLosing ? 'Best 7-Day Drop' : 'Best 7-Day Gain'}</div>
+            <div class="mini-tile-val" style="color:var(--text)">${pr.best7dDropKg != null ? formatDelta(pr.best7dDropKg, u) : '—'}</div>
+            <div class="mini-tile-sub">${pr.best7dDropDate ? fmtDateMed(pr.best7dDropDate) : 'Need 7+ days'}</div>
+          </div>
+          <div class="mini-tile">
+            <div class="mini-tile-label">📉 ${s.isLosing ? 'Longest Downward' : 'Longest Upward'}</div>
+            <div class="mini-tile-val" style="color:var(--text)">${fmtStreak(pr.longestTrendDays)}</div>
+            <div class="mini-tile-sub">${pr.longestTrendDays >= 7 ? `${pr.longestTrendDays} consecutive days` : 'Building streak'}</div>
+          </div>
+        </div>
+      ` : ''}
     </div>`;
 
-  // 4. Predictions Card
+  // 4. Predictions Card (Confidence Ranges + What-If Pace Simulator + Pace Gap Guidance)
+  const fmtDateRange = rng => {
+    if (!rng) return '';
+    const [d1, d2] = rng;
+    const sameYr = d1.getFullYear() === d2.getFullYear();
+    const s1 = sameYr ? d1.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : fmtDateMed(d1);
+    return `Est. ${s1} – ${fmtDateMed(d2)}`;
+  };
   let predBody = '';
   if (state.predictionTab === 'eta') {
     const nmDays = s.nextMilestoneETA ? Math.max(1, Math.ceil((s.nextMilestoneETA - Date.now()) / 86400000)) : null;
     const fgDays = s.finalGoalETA ? Math.max(1, Math.ceil((s.finalGoalETA - Date.now()) / 86400000)) : null;
+    const flatFallback = Math.abs(s.effRate) < 0.03 ? 'Pace flat' : 'Off pace';
     predBody = `
       <div class="metric-grid-2">
         <div class="mini-tile">
           <div class="mini-tile-label">Next Milestone</div>
-          <div class="mini-tile-val" style="color:${s.nextMilestoneETA ? 'var(--text)' : 'var(--amber)'}">${s.nextMilestoneETA ? fmtDateMed(s.nextMilestoneETA) : (s.nextMilestone ? 'Off pace' : 'Complete!')}</div>
+          <div class="mini-tile-val" style="color:${s.nextMilestoneETA ? 'var(--text)' : 'var(--amber)'}">${s.nextMilestoneETA ? fmtDateMed(s.nextMilestoneETA) : (s.nextMilestone ? flatFallback : 'Complete!')}</div>
           <div class="mini-tile-sub" style="color:var(--accent)">${nmDays ? `in ${nmDays}d • ${formatWeight(s.nextMilestone.targetKg, u)}` : ''}</div>
+          ${s.nextMilestoneETARange ? `<div style="font-size:9px;color:var(--text-sec);margin-top:3px">${fmtDateRange(s.nextMilestoneETARange)}</div>` : ''}
         </div>
         <div class="mini-tile">
           <div class="mini-tile-label">Final Goal</div>
-          <div class="mini-tile-val" style="color:${s.finalGoalETA ? 'var(--text)' : 'var(--amber)'}">${s.finalGoalETA ? fmtDateMed(s.finalGoalETA) : 'Off pace'}</div>
+          <div class="mini-tile-val" style="color:${s.finalGoalETA ? 'var(--text)' : 'var(--amber)'}">${s.finalGoalETA ? fmtDateMed(s.finalGoalETA) : flatFallback}</div>
           <div class="mini-tile-sub" style="color:var(--accent)">${fgDays ? `in ${fgDays}d • ${formatWeight(p.goalWeightKg, u)}` : `Goal: ${formatWeight(p.goalWeightKg, u)}`}</div>
+          ${s.finalGoalETARange ? `<div style="font-size:9px;color:var(--text-sec);margin-top:3px">${fmtDateRange(s.finalGoalETARange)}</div>` : ''}
         </div>
       </div>
-      <div style="font-size:10px;color:var(--text-sec);margin-top:8px">Projected at current trend velocity (${formatRate(s.effRate, u)}).</div>`;
+      <div style="font-size:10px;color:var(--text-sec);margin-top:8px">${s.rate7d != null && s.rate30d != null ? `Range compares 7d (${formatRate(s.rate7d, u)}) vs 30d (${formatRate(s.rate30d, u)}) velocity.` : `Projected at current trend velocity (${formatRate(s.effRate, u)}).`}</div>`;
   } else if (state.predictionTab === 'sim') {
     const simTs = new Date(state.simDate + 'T12:00:00').getTime();
     const daysAhead = Math.max(0, (simTs - Date.now()) / 86400000);
-    const projKg = Math.max(25, s.latest.trendKg + (s.effRate / 7) * daysAhead);
+    const activeSimRate = state.simCustomRateKg != null ? state.simCustomRateKg : s.effRate;
+    const projKg = Math.max(25, s.latest.trendKg + (activeSimRate / 7) * daysAhead);
     const dKg = projKg - s.latest.trendKg;
     const fav = s.isLosing ? dKg <= 0 : dKg >= 0;
     const minSim = new Date().toISOString().slice(0, 10);
+    const sign = s.isLosing ? -1 : 1;
+    const signCh = s.isLosing ? '-' : '+';
+    const presets = u === 'kg'
+      ? [0.25, 0.5, 0.75, 1.0].map(v => ({ lbl: `${signCh}${v}`, rateKg: sign * v }))
+      : [0.5, 1.0, 1.5, 2.0].map(v => ({ lbl: `${signCh}${v}lb`, rateKg: sign * (v / LBS_PER_KG) }));
+    const sMin = s.isLosing ? -1.5 : -0.5;
+    const sMax = s.isLosing ? 0.5 : 1.5;
+    const clampedSlider = Math.max(sMin, Math.min(sMax, activeSimRate));
     predBody = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
         <span style="font-size:12px;font-weight:600;color:var(--text-sec)">What will I weigh on</span>
@@ -1606,7 +1712,7 @@ function renderSummary(p, s) {
       </div>
       <div class="mini-tile" style="display:flex;justify-content:space-between;align-items:center;padding:12px">
         <div>
-          <div class="mini-tile-label">Projected Weight</div>
+          <div class="mini-tile-label">${state.simCustomRateKg == null ? 'Projected (Current Pace)' : 'What-If Projection'}</div>
           <div style="font-size:22px;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums">${formatWeight(projKg, u)}</div>
         </div>
         <div style="text-align:right">
@@ -1618,6 +1724,20 @@ function renderSummary(p, s) {
         ${[[30,'30D'],[60,'60D'],[90,'90D'],[180,'6M']].map(([d,lbl]) =>
           `<button class="preset-pill" onclick="setSimDays(${d})">${lbl}</button>`
         ).join('')}
+      </div>
+      <div class="mini-tile" style="margin-top:10px;padding:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px">
+          <span style="font-size:10px;font-weight:700;color:var(--text-sec)">Hypothetical Pace</span>
+          <span style="font-size:11px;font-weight:800;color:${state.simCustomRateKg == null ? 'var(--text)' : 'var(--accent)'};font-variant-numeric:tabular-nums">${formatRate(activeSimRate, u)}</span>
+        </div>
+        <div style="display:flex;gap:4px;margin-bottom:8px">
+          <button class="preset-pill" style="padding:5px 6px;font-size:9.5px;background:${state.simCustomRateKg == null ? 'var(--accent)' : 'var(--subtle-fill)'};color:${state.simCustomRateKg == null ? '#000' : 'var(--text-sec)'}" onclick="state.simCustomRateKg=null;render()">Actual</button>
+          ${presets.map(pr => {
+            const active = state.simCustomRateKg != null && Math.abs(state.simCustomRateKg - pr.rateKg) < 0.02;
+            return `<button class="preset-pill" style="padding:5px 4px;font-size:9.5px;background:${active ? 'var(--accent)' : 'var(--subtle-fill)'};color:${active ? '#000' : 'var(--text-sec)'}" onclick="state.simCustomRateKg=${pr.rateKg.toFixed(4)};render()">${pr.lbl}</button>`;
+          }).join('')}
+        </div>
+        <input type="range" min="${sMin}" max="${sMax}" step="0.05" value="${clampedSlider.toFixed(2)}" style="width:100%;accent-color:var(--accent)" oninput="state.simCustomRateKg=parseFloat(this.value);render()" />
       </div>`;
   } else {
     const cDate = p.commitmentDate || new Date(Date.now() + 84 * 86400000).toISOString().slice(0, 10);
@@ -1626,6 +1746,26 @@ function renderSummary(p, s) {
     const reqRate = (p.goalWeightKg - s.latest.trendKg) / wks;
     const onTrack = s.isLosing ? (s.effRate <= reqRate + 0.02) : (s.effRate >= reqRate - 0.02);
     const minC = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const isAhead = r => s.isLosing ? (r <= reqRate + 0.02) : (r >= reqRate - 0.02);
+    const fmtMag = r => `${(u === 'kg' ? Math.abs(r) : Math.abs(r) * LBS_PER_KG).toFixed(2)} ${u === 'kg' ? 'kg/wk' : 'lbs/wk'}`;
+    let guidanceMsg = 'Log a few more days to compare 7d and 30d paces.';
+    let guidanceCol = 'var(--accent)';
+    if (s.rate7d != null && s.rate30d != null) {
+      const a7 = isAhead(s.rate7d), a30 = isAhead(s.rate30d);
+      if (a7 && a30) {
+        guidanceCol = 'var(--green)';
+        guidanceMsg = `Both your 7d pace (${formatRate(s.rate7d, u)}) and 30d trend (${formatRate(s.rate30d, u)}) are ahead of target.`;
+      } else if (a7 && !a30) {
+        guidanceCol = 'var(--green)';
+        guidanceMsg = `Your 7d pace (${formatRate(s.rate7d, u)}) is already ahead of target by ${fmtMag(reqRate - s.rate7d)}; 30d trend (${formatRate(s.rate30d, u)}) trails by ${fmtMag(reqRate - s.rate30d)}.`;
+      } else if (!a7 && a30) {
+        guidanceCol = 'var(--amber)';
+        guidanceMsg = `Your 30d trend (${formatRate(s.rate30d, u)}) is on track, but recent 7d pace (${formatRate(s.rate7d, u)}) needs ${fmtMag(reqRate - s.rate7d)} more.`;
+      } else {
+        guidanceCol = 'var(--amber)';
+        guidanceMsg = `Need ${fmtMag(reqRate - s.rate30d)} faster vs 30d trend (${formatRate(s.rate30d, u)}) and ${fmtMag(reqRate - s.rate7d)} faster vs 7d pace (${formatRate(s.rate7d, u)}).`;
+      }
+    }
     predBody = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
         <div>
@@ -1643,6 +1783,9 @@ function renderSummary(p, s) {
           <span class="badge ${onTrack ? 'green' : 'amber'}" style="background:${onTrack ? 'var(--green)' : 'var(--amber)'};color:#000">${onTrack ? 'ON TRACK' : 'PACE GAP'}</span>
           <div style="font-size:10px;color:var(--text-sec);margin-top:4px">${Math.ceil(wks)} wks left</div>
         </div>
+      </div>
+      <div style="margin-top:9px;padding:9px 10px;border-radius:10px;background:color-mix(in srgb,${guidanceCol} 12%,transparent);font-size:10.5px;color:var(--text-sec);line-height:1.35">
+        <span style="color:${guidanceCol};font-weight:700">● </span>${guidanceMsg}
       </div>`;
   }
   const predCard = `
@@ -1699,6 +1842,11 @@ function renderSummary(p, s) {
           <div style="font-size:11px;font-weight:700;color:var(--green)">${formatWeight(b.healthyMinKg, u, false)}–${formatWeight(b.healthyMaxKg, u)}</div>
         </div>
       </div>
+      ${s.latest.trendKg > b.healthyMaxKg + 0.05 ? `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:9px;padding:7px 10px;border-radius:10px;background:rgba(34,197,94,0.12)">
+          <span style="font-size:11px;font-weight:700;color:var(--text)">🎯 ${formatWeight(s.latest.trendKg - b.healthyMaxKg, u)} to Normal BMI</span>
+          <span style="font-size:10px;font-weight:700;color:var(--green)">BMI &lt; 25.0</span>
+        </div>` : ''}
       <div class="bmi-bar-wrap">
         <div class="bmi-bar">${segsHtml}</div>
         <div class="bmi-marker-goal" style="left:${norm(p.goalWeightKg)}%" title="Goal"></div>
@@ -2533,7 +2681,30 @@ function renderSettings(p) {
         </button>`).join('')}
     </div>`;
 
-  // 5. Units & Privacy Body
+  // 5. Reminders Body (Morning Weigh-In Reminder)
+  const fmtReminderTime = t => {
+    const [hh, mm] = (t || '07:30').split(':').map(Number);
+    const ampm = hh >= 12 ? 'PM' : 'AM';
+    const h12 = hh % 12 || 12;
+    return `${h12}:${String(mm).padStart(2, '0')} ${ampm}`;
+  };
+  const bodyReminders = `
+    <div class="acc-row" style="cursor:pointer" onclick="state.reminderEnabled=!state.reminderEnabled;render()">
+      <div>
+        <div style="font-weight:600">Morning Weigh-In Reminder</div>
+        <div style="font-size:10px;color:var(--text-muted)">Daily notification opening directly to + Log Weight</div>
+      </div>
+      <div class="switch ${state.reminderEnabled?'on':''}"></div>
+    </div>
+    ${state.reminderEnabled ? `
+      <div class="acc-row">
+        <span style="font-weight:600">⏰ Reminder Time</span>
+        <input type="time" class="dark-input" value="${state.reminderTime}" onchange="state.reminderTime=this.value;render()" />
+      </div>
+      <button class="soft-btn" onclick="openLogModal()">Simulate Notification Tap → + Log Weight</button>
+    ` : ''}`;
+
+  // 6. Units & Privacy Body
   const bodyUnits = `
     <div class="acc-row">
       <span>Weight Units</span>
@@ -2581,6 +2752,7 @@ function renderSettings(p) {
     renderAccCard('milestones', '🏁', 'rgba(245,158,11,0.16)', '#F59E0B', 'Milestones', msSub, bodyMilestones) +
     renderAccCard('smoothing', '〰', 'rgba(6,182,212,0.16)', '#06B6D4', 'Smoothing Math', smObj.name, bodySmooth) +
     renderAccCard('appearance', '🎨', 'color-mix(in srgb,var(--accent) 16%,transparent)', 'var(--accent)', 'Appearance', `${modeInfo.name} • ${themeObj.name}`, bodyAppearance) +
+    renderAccCard('reminders', '🔔', 'rgba(249,115,22,0.16)', '#F97316', 'Reminders', state.reminderEnabled ? `Daily • ${fmtReminderTime(state.reminderTime)}` : 'Off', bodyReminders) +
     renderAccCard('units', '🔒', 'rgba(34,197,94,0.16)', '#22C55E', 'Units & Privacy', `${u} • Face ID ${p.useFaceID ? 'On' : 'Off'}`, bodyUnits) +
     renderAccCard('sync', '☁', 'rgba(236,72,153,0.16)', '#EC4899', 'Sync & Data', `${state.hkConnected ? 'HealthKit Connected' : 'HealthKit Ready'} • iCloud Active`, bodySync) +
     `<div style="text-align:center;font-size:10px;color:var(--text-muted);padding:6px 0 8px">TrendScale • Version 0.0.2 (Build 2)</div>`

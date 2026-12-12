@@ -17,6 +17,7 @@ struct ContentView: View {
     @State private var showingLogWeightSheet: Bool = false
     @State private var openProfilesManagerTrigger: Bool = false
     @State private var lockManager = BiometricLockManager()
+    @State private var notificationManager = NotificationManager.shared
     @State private var didCheckInitialLock: Bool = false
 
     enum AppTab: Int, Hashable {
@@ -141,6 +142,16 @@ struct ContentView: View {
                 WidgetSnapshotSync.publish(for: profile)
             }
             startHealthKitObserverIfLinked()
+            if notificationManager.shouldOpenLogWeightSheet {
+                notificationManager.shouldOpenLogWeightSheet = false
+                showingLogWeightSheet = true
+            }
+        }
+        .onChange(of: notificationManager.shouldOpenLogWeightSheet) { _, shouldOpen in
+            if shouldOpen {
+                notificationManager.shouldOpenLogWeightSheet = false
+                showingLogWeightSheet = true
+            }
         }
         .onChange(of: allWeightEntries.count) { _, _ in
             reconcileOrphanedEntries()

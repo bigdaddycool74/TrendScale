@@ -60,6 +60,26 @@ struct BMICard: View {
                     }
                 }
 
+                // Intermediate target callout when above the Normal/Healthy BMI upper threshold
+                if currentKg > bmi.healthyMaxKg + 0.05 {
+                    let kgToNormal = currentKg - bmi.healthyMaxKg
+                    HStack(spacing: 7) {
+                        Image(systemName: "target")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(AmoledPalette.positiveGreen)
+                        Text("\(unit.format(kgToNormal, includeUnit: true, decimals: 1)) to Normal BMI")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(AmoledPalette.primaryText)
+                        Spacer()
+                        Text("BMI < 25.0")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(AmoledPalette.positiveGreen)
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 8)
+                    .background(AmoledPalette.positiveGreen.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+
                 // Visual spectrum bar spanning from user's highest recorded weight down to their healthy range
                 spectrumBar(bmi: bmi, currentKg: currentKg, goalKg: profile.goalWeightKg)
 

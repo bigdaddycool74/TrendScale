@@ -22,6 +22,7 @@ struct TrendScaleApp: App {
 
     init() {
         Self.configureAdaptiveAppearance()
+        NotificationManager.shared.configureDelegate()
 
         let schema = Schema([
             UserProfile.self,
