@@ -65,7 +65,7 @@ struct ProfileGoalsSectionBody: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Start Over Baseline Date")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Text("Resets milestones & trend baseline without deleting logs")
                         .font(.caption2)
                         .foregroundStyle(AmoledPalette.mutedText)
@@ -79,7 +79,7 @@ struct ProfileGoalsSectionBody: View {
                 HStack {
                     Text("Baseline Date")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Spacer()
                     DatePicker(
                         "Baseline Date",
@@ -126,7 +126,7 @@ struct MilestonesSectionBody: View {
                 HStack {
                     Text("Milestone Count")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Spacer()
                     Picker("Count", selection: Binding(
                         get: { activeProfile.milestoneCount },
@@ -147,7 +147,7 @@ struct MilestonesSectionBody: View {
                 HStack {
                     Text("Step Increment")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Spacer()
                     Picker("Step Size", selection: Binding(
                         get: { activeProfile.milestoneFixedStepKg },
@@ -193,7 +193,7 @@ struct SmoothingSectionBody: View {
                             HStack(spacing: 6) {
                                 Text(method.displayName)
                                     .font(.caption.weight(.bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(AmoledPalette.primaryText)
                                 if method == .hybrid {
                                     Text("DEFAULT")
                                         .font(.system(size: 8, weight: .bold))
@@ -226,21 +226,42 @@ struct SmoothingSectionBody: View {
     }
 }
 
-// MARK: - 4. Appearance Section Body (Inline 3x3 Donut Swatch Grid)
+// MARK: - 4. Appearance Section Body (Theme Mode + Inline 3x3 Donut Swatch Grid)
 
 struct AppearanceSectionBody: View {
     let activeProfile: UserProfile
+    @AppStorage("appThemeMode") private var appThemeModeRaw: String = AppThemeMode.system.rawValue
+
+    private var themeMode: AppThemeMode {
+        AppThemeMode(rawValue: appThemeModeRaw) ?? .system
+    }
+
+    private var themeModeBinding: Binding<AppThemeMode> {
+        Binding(
+            get: { AppThemeMode(rawValue: appThemeModeRaw) ?? .system },
+            set: { appThemeModeRaw = $0.rawValue }
+        )
+    }
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack {
-                Label("Surface", systemImage: "moon.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                Spacer()
-                Text("AMOLED True Black (#000000)")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(AmoledPalette.secondaryText)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Theme Mode", systemImage: themeMode.iconName)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AmoledPalette.primaryText)
+                    Spacer()
+                    Text(themeMode.surfaceSubtitle)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AmoledPalette.secondaryText)
+                }
+
+                Picker("Theme Mode", selection: themeModeBinding) {
+                    ForEach(AppThemeMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
             .padding(10)
             .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -264,7 +285,7 @@ struct AppearanceSectionBody: View {
                         VStack(spacing: 6) {
                             ZStack {
                                 Circle()
-                                    .strokeBorder(isSelected ? Color.white : Color.clear, lineWidth: 2)
+                                    .strokeBorder(isSelected ? AmoledPalette.primaryText : Color.clear, lineWidth: 2)
                                     .frame(width: 54, height: 54)
                                 Circle()
                                     .strokeBorder(
@@ -286,7 +307,7 @@ struct AppearanceSectionBody: View {
                             }
                             Text(theme.displayName)
                                 .font(.caption2.weight(isSelected ? .bold : .medium))
-                                .foregroundStyle(isSelected ? .white : AmoledPalette.secondaryText)
+                                .foregroundStyle(isSelected ? AmoledPalette.primaryText : AmoledPalette.secondaryText)
                         }
                     }
                     .buttonStyle(.plain)
@@ -344,7 +365,7 @@ struct UnitsPrivacySectionBody: View {
             Toggle(isOn: faceIDBinding) {
                 Label("\(lockManager.biometryDisplayName) / Passcode Lock", systemImage: lockManager.biometryIconName)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AmoledPalette.primaryText)
             }
             .tint(accent)
             .padding(11)
@@ -385,7 +406,7 @@ struct SyncDataSectionBody: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Apple Health Sync")
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AmoledPalette.primaryText)
 
                         if !healthKit.isHealthDataAvailable {
                             Text("Unavailable on this device")
@@ -429,7 +450,7 @@ struct SyncDataSectionBody: View {
                             .foregroundStyle(AmoledPalette.secondaryText)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(Color.white.opacity(0.08), in: Capsule())
+                            .background(AmoledPalette.subtleFill, in: Capsule())
                     }
                 }
 
@@ -493,7 +514,7 @@ struct SyncDataSectionBody: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 9)
-                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(AmoledPalette.subtleFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .foregroundStyle(AmoledPalette.secondaryText)
                         }
                         .buttonStyle(.plain)
@@ -542,7 +563,7 @@ struct SyncDataSectionBody: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(isCloudKitLive ? "iCloud Sync: Active" : "Storage: On-Device Only")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Text(cloudKitDetail)
                         .font(.caption2)
                         .foregroundStyle(AmoledPalette.secondaryText)
@@ -591,7 +612,7 @@ struct SyncDataSectionBody: View {
                 } label: {
                     Text("Load Sample Data")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
                         .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))

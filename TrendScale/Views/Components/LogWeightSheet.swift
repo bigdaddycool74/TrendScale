@@ -122,7 +122,7 @@ struct LogWeightSheet: View {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .fill(AmoledPalette.elevatedSurface)
                                 )
-                                .foregroundStyle(.white)
+                                .foregroundStyle(AmoledPalette.primaryText)
                         }
                         .amoledCard()
 
@@ -170,7 +170,6 @@ struct LogWeightSheet: View {
                 configureInitialValues()
             }
         }
-        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder

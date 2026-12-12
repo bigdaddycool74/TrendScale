@@ -59,7 +59,7 @@ struct HeroTrendCard: View {
                             Text(unit.format(rawKg, includeUnit: false, decimals: 1))
                                 .font(.system(size: 48, weight: .bold, design: .rounded))
                                 .monospacedDigit()
-                                .foregroundStyle(.white)
+                                .foregroundStyle(AmoledPalette.primaryText)
                                 .minimumScaleFactor(0.7)
                                 .lineLimit(1)
 
@@ -115,7 +115,7 @@ struct HeroTrendCard: View {
                                 y: .value("Raw", unit.chartValue(fromKg: pt.rawWeightKg))
                             )
                             .symbolSize(16)
-                            .foregroundStyle(Color.white.opacity(0.38))
+                            .foregroundStyle(AmoledPalette.primaryText.opacity(0.38))
 
                             LineMark(
                                 x: .value("Date", pt.date),
@@ -163,7 +163,7 @@ struct HeroTrendCard: View {
                             .foregroundStyle(AmoledPalette.secondaryText)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            .background(AmoledPalette.subtleFill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                             .lineLimit(1)
                             .fixedSize()
                     }
@@ -177,7 +177,7 @@ struct HeroTrendCard: View {
                 metricCell(
                     label: "10-Day Best",
                     value: summary.tenDayBestKg.map { unit.format($0, includeUnit: true, decimals: 1) } ?? "—",
-                    valueColor: .white
+                    valueColor: AmoledPalette.primaryText
                 )
 
                 metricCell(
@@ -196,7 +196,7 @@ struct HeroTrendCard: View {
 
     private var netChangeColor: Color {
         guard let net = effectiveNetChangeKg else { return AmoledPalette.secondaryText }
-        if abs(net) < 0.05 { return .white }
+        if abs(net) < 0.05 { return AmoledPalette.primaryText }
         let favorable = summary.isLosingGoal ? net < 0 : net > 0
         return favorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed
     }

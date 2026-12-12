@@ -10,8 +10,7 @@ struct WeeklyRateCard: View {
             SectionCardHeader(
                 title: "Weekly Rate",
                 icon: "gauge.with.dots.needle.67percent",
-                accent: accent,
-                trailingBadge: summary.isWeeklyRate7dTrueWoW ? "True WoW" : "Estimated"
+                accent: accent
             )
 
             HStack(spacing: 12) {
@@ -34,7 +33,7 @@ struct WeeklyRateCard: View {
     private func rateTile(title: String, subtitle: String, rateKgPerWeek: Double?) -> some View {
         let color: Color = {
             guard let rate = rateKgPerWeek else { return AmoledPalette.mutedText }
-            if abs(rate) < 0.03 { return .white }
+            if abs(rate) < 0.03 { return AmoledPalette.primaryText }
             let favorable = summary.isLosingGoal ? rate < 0 : rate > 0
             return favorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed
         }()

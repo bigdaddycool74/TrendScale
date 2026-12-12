@@ -58,7 +58,7 @@ struct LogbookMonthHeader: View {
                 Text(group.title.uppercased())
                     .font(.caption.weight(.bold))
                     .tracking(0.6)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AmoledPalette.primaryText)
 
                 Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
                     .font(.system(size: 10, weight: .bold))
@@ -115,7 +115,7 @@ struct LogbookRowView: View {
                 HStack(spacing: 4) {
                     Text(entry.date.formatted(.dateTime.day(.twoDigits)))
                         .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Text(entry.date.formatted(.dateTime.weekday(.abbreviated)))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(AmoledPalette.mutedText)
@@ -125,7 +125,7 @@ struct LogbookRowView: View {
                 // 2. WEIGHT: tabular digits
                 Text(unit.format(entry.weightKg, includeUnit: true, decimals: 1))
                     .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AmoledPalette.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -199,7 +199,7 @@ struct LogbookEmptyStateView: View {
 
             Text("Your Logbook is Empty")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(AmoledPalette.primaryText)
 
             Text("Tap + to record a weigh-in or import existing history from Fasty or Happy Scale CSV files.")
                 .font(.caption)

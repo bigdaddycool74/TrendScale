@@ -61,7 +61,6 @@ struct AchievementsView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
     }
 
     private var heroHeaderCard: some View {
@@ -97,7 +96,7 @@ struct AchievementsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(achievementSummary.unlockedCount) of \(achievementSummary.totalCount) Badges")
                         .font(.title3.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Text("\(Int((ratio * 100).rounded()))% unlocked across your journey")
                         .font(.caption)
                         .foregroundStyle(AmoledPalette.secondaryText)
@@ -109,7 +108,7 @@ struct AchievementsView: View {
             // Progress track
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.09))
+                    Capsule().fill(AmoledPalette.subtleFill)
                     Capsule()
                         .fill(
                             LinearGradient(
@@ -168,7 +167,7 @@ struct AchievementsView: View {
                             .foregroundStyle(badge.tintColor)
                     } else {
                         Circle()
-                            .fill(Color.white.opacity(0.06))
+                            .fill(AmoledPalette.subtleFill)
                             .frame(width: 42, height: 42)
 
                         Image(systemName: badge.icon)
@@ -193,7 +192,7 @@ struct AchievementsView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(badge.title)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(badge.isUnlocked ? .white : AmoledPalette.secondaryText)
+                    .foregroundStyle(badge.isUnlocked ? AmoledPalette.primaryText : AmoledPalette.secondaryText)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -218,7 +217,7 @@ struct AchievementsView: View {
             if !badge.isUnlocked {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.07))
+                        Capsule().fill(AmoledPalette.subtleFill)
                         Capsule()
                             .fill(badge.tintColor.opacity(0.55))
                             .frame(width: max(0, geo.size.width * CGFloat(badge.progress)))

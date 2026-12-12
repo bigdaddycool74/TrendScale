@@ -124,11 +124,10 @@ struct ContentView: View {
                 }
             } else {
                 ProgressView("Initializing TrendScale...")
-                    .tint(.white)
+                    .tint(AmoledPalette.primaryText)
                     .foregroundStyle(AmoledPalette.secondaryText)
             }
         }
-        .preferredColorScheme(.dark)
         .onAppear {
             reconcileProfilesAndEntries()
             HealthKitManager.shared.ensureLinkedProfileMigrated(profiles: profiles)

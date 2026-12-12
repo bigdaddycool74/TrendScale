@@ -40,6 +40,12 @@ struct SettingsView: View {
     @State private var heightCmText: String = ""
     @State private var didSyncFields: Bool = false
 
+    @AppStorage("appThemeMode") private var appThemeModeRaw: String = AppThemeMode.system.rawValue
+
+    private var themeMode: AppThemeMode {
+        AppThemeMode(rawValue: appThemeModeRaw) ?? .system
+    }
+
     private var unit: WeightUnit { activeProfile.weightUnit }
     private var accent: Color { activeProfile.accentTheme.primaryColor }
 
@@ -134,7 +140,7 @@ struct SettingsView: View {
                             icon: "paintpalette.fill",
                             iconColor: accent,
                             title: "Appearance",
-                            subtitle: "AMOLED • \(activeProfile.accentTheme.displayName)",
+                            subtitle: "\(themeMode.displayName) • \(activeProfile.accentTheme.displayName)",
                             accent: accent,
                             isExpanded: expandedSections.contains(.appearance),
                             onToggle: { toggleSection(.appearance) }

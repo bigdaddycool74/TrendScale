@@ -64,7 +64,7 @@ struct EntryDetailSheet: View {
                                 .foregroundStyle(AmoledPalette.mutedText)
                             Text(unit.format(editedWeightKg, includeUnit: true, decimals: 1))
                                 .font(.title3.weight(.bold).monospacedDigit())
-                                .foregroundStyle(.white)
+                                .foregroundStyle(AmoledPalette.primaryText)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -118,7 +118,7 @@ struct EntryDetailSheet: View {
                     HStack {
                         Label("Entry Date", systemImage: "calendar")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AmoledPalette.primaryText)
                         Spacer()
                         DatePicker(
                             "Entry Date",
@@ -151,7 +151,7 @@ struct EntryDetailSheet: View {
                             .lineLimit(3...5)
                             .textFieldStyle(.plain)
                             .font(.subheadline)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AmoledPalette.primaryText)
                             .padding(12)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -211,7 +211,6 @@ struct EntryDetailSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder

@@ -76,7 +76,7 @@ struct MilestonesCard: View {
                     statRow(
                         value: unit.format(currentKg, includeUnit: true, decimals: 1),
                         label: "CURRENT WEIGHT",
-                        valueColor: .white
+                        valueColor: AmoledPalette.primaryText
                     )
                     Divider().overlay(AmoledPalette.hairline)
                     statRow(
@@ -88,7 +88,7 @@ struct MilestonesCard: View {
                     statRow(
                         value: allDone ? "Goal Met!" : unit.format(remainingKg, includeUnit: true, decimals: 1),
                         label: "TO GO",
-                        valueColor: allDone ? AmoledPalette.positiveGreen : .white
+                        valueColor: allDone ? AmoledPalette.positiveGreen : AmoledPalette.primaryText
                     )
                 }
                 .background(
@@ -135,7 +135,7 @@ struct MilestonesCard: View {
             Circle()
                 .trim(from: 0, to: arcFraction)
                 .stroke(
-                    Color.white.opacity(0.09),
+                    AmoledPalette.subtleFill,
                     style: StrokeStyle(lineWidth: 16, lineCap: .round)
                 )
                 .rotationEffect(.degrees(150))
@@ -165,7 +165,7 @@ struct MilestonesCard: View {
                 Text(unit.format(milestone.targetWeightKg, includeUnit: true, decimals: 1))
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AmoledPalette.primaryText)
                     .minimumScaleFactor(0.75)
                     .lineLimit(1)
 
@@ -206,7 +206,7 @@ struct MilestonesCard: View {
                 if idx > 0 {
                     // Connecting track segment between beads
                     Rectangle()
-                        .fill(m.isCompleted || m.isCurrent ? accent.opacity(0.75) : Color.white.opacity(0.12))
+                        .fill(m.isCompleted || m.isCurrent ? accent.opacity(0.75) : AmoledPalette.subtleFill)
                         .frame(height: 2.5)
                         .frame(maxWidth: .infinity)
                 }
@@ -223,12 +223,12 @@ struct MilestonesCard: View {
                             .frame(width: beadSize + 8, height: beadSize + 8)
                         Circle()
                             .strokeBorder(accent, lineWidth: 2.5)
-                            .background(Circle().fill(Color.white))
+                            .background(Circle().fill(AmoledPalette.cardSurface))
                             .frame(width: beadSize + 2, height: beadSize + 2)
                             .shadow(color: accent.opacity(0.75), radius: 5)
                     } else {
                         Circle()
-                            .fill(Color.white.opacity(0.18))
+                            .fill(AmoledPalette.primaryText.opacity(0.18))
                             .frame(width: beadSize - 2, height: beadSize - 2)
                     }
                 }
@@ -250,14 +250,14 @@ struct MilestonesCard: View {
                 if let achieved = summary.newlyAchievedMilestone {
                     Text("Milestone #\(achieved.index) Unlocked!")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Text("Your moving average crossed \(unit.format(achieved.targetWeightKg)).")
                         .font(.caption2)
                         .foregroundStyle(AmoledPalette.secondaryText)
                 } else {
                     Text(summary.isLosingGoal ? "New All-Time Low!" : "New All-Time Best!")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Text("You just set a fresh personal record on your trend journey.")
                         .font(.caption2)
                         .foregroundStyle(AmoledPalette.secondaryText)
@@ -320,7 +320,6 @@ private struct AllMilestonesSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
     }
 
     private func milestoneRow(_ m: WeightMilestone) -> some View {
@@ -333,7 +332,7 @@ private struct AllMilestonesSheet: View {
 
                     Text("Milestone \(m.index)")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(m.isCurrent ? .white : AmoledPalette.secondaryText)
+                        .foregroundStyle(m.isCurrent ? AmoledPalette.primaryText : AmoledPalette.secondaryText)
 
                     if m.isCurrent {
                         Text("ACTIVE")
@@ -349,12 +348,12 @@ private struct AllMilestonesSheet: View {
 
                 Text(unit.format(m.targetWeightKg, includeUnit: true, decimals: 1))
                     .font(.caption.weight(.bold).monospacedDigit())
-                    .foregroundStyle(m.isCompleted ? AmoledPalette.positiveGreen : .white)
+                    .foregroundStyle(m.isCompleted ? AmoledPalette.positiveGreen : AmoledPalette.primaryText)
             }
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.08))
+                    Capsule().fill(AmoledPalette.subtleFill)
                     Capsule()
                         .fill(m.isCompleted ? AmoledPalette.positiveGreen : accent)
                         .frame(width: max(0, geo.size.width * CGFloat(m.progress)))

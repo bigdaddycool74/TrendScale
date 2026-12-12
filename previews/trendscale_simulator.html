@@ -10,6 +10,7 @@
     --card: #0E0F12;
     --elevated: #16181D;
     --hairline: rgba(255,255,255,0.085);
+    --subtle-fill: rgba(255,255,255,0.08);
     --text: #FFFFFF;
     --text-sec: #9CA3AF;
     --text-muted: #6B7280;
@@ -18,7 +19,38 @@
     --amber: #F59E0B;
     --accent: #3B82F6;
     --accent2: #60A5FA;
+    --seg-active-bg: #2A2D36;
+    --tab-bg: rgba(0,0,0,0.96);
+    --sheet-bg: #0A0B0E;
+    --dropdown-bg: rgba(24, 26, 32, 0.97);
   }
+
+  :root[data-theme="light"] {
+    --bg: #F2F2F7;
+    --card: #FFFFFF;
+    --elevated: #F2F3F7;
+    --hairline: rgba(0,0,0,0.08);
+    --subtle-fill: rgba(0,0,0,0.06);
+    --text: #111827;
+    --text-sec: #4B5563;
+    --text-muted: #6B7280;
+    --green: #16A34A;
+    --red: #DC2626;
+    --amber: #D97706;
+    --seg-active-bg: #FFFFFF;
+    --tab-bg: rgba(242,242,247,0.96);
+    --sheet-bg: #F2F2F7;
+    --dropdown-bg: rgba(255, 255, 255, 0.97);
+  }
+  :root[data-theme="light"] .battery { border-color: rgba(17,24,39,0.75); }
+  :root[data-theme="light"] .battery::after { background: rgba(17,24,39,0.65); }
+  :root[data-theme="light"] .battery-fill { background: #111827; }
+  :root[data-theme="light"] .home-indicator { background: rgba(17,24,39,0.32); }
+  :root[data-theme="light"] .seg-btn.active { box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+  :root[data-theme="light"] .switch { background: #D1D5DB; }
+  :root[data-theme="light"] .sheet-grabber { background: rgba(0,0,0,0.2); }
+  :root[data-theme="light"] .donut-item.selected .donut-halo { border-color: var(--text) !important; }
+  :root[data-theme="light"] .donut-item.selected span { color: var(--text) !important; }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -107,7 +139,7 @@
     padding: 6px 11px; border-radius: 999px;
     background: var(--elevated);
     border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
-    color: #fff; font-size: 13px; font-weight: 700;
+    color: var(--text); font-size: 13px; font-weight: 700;
     white-space: nowrap; cursor: pointer;
     transition: transform 0.12s, background 0.15s;
   }
@@ -118,11 +150,11 @@
   .profiles-dropdown-backdrop.open { display: block; }
   .profiles-dropdown {
     position: absolute; top: 90px; left: 16px; width: 274px; z-index: 46;
-    background: rgba(24, 26, 32, 0.97);
+    background: var(--dropdown-bg);
     backdrop-filter: blur(20px);
-    border: 1px solid rgba(255,255,255,0.13);
+    border: 1px solid var(--hairline);
     border-radius: 16px;
-    box-shadow: 0 18px 46px rgba(0,0,0,0.82);
+    box-shadow: 0 18px 46px rgba(0,0,0,0.35);
     overflow: hidden;
     display: none;
     animation: popIn 0.14s ease-out;
@@ -130,14 +162,14 @@
   .profiles-dropdown.open { display: block; }
   @keyframes popIn { from { opacity: 0; transform: scale(0.94) translateY(-6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
   .pdrop-item {
-    width: 100%; border: none; background: transparent; color: #fff;
+    width: 100%; border: none; background: transparent; color: var(--text);
     padding: 11px 14px; text-align: left; cursor: pointer;
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    border-bottom: 1px solid rgba(255,255,255,0.07);
+    border-bottom: 1px solid var(--hairline);
   }
   .pdrop-item:last-child { border-bottom: none; }
-  .pdrop-item:hover { background: rgba(255,255,255,0.06); }
-  .pdrop-divider { height: 6px; background: rgba(0,0,0,0.45); border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .pdrop-item:hover { background: var(--subtle-fill); }
+  .pdrop-divider { height: 6px; background: var(--subtle-fill); border-bottom: 1px solid var(--hairline); }
 
   /* Collapsible Settings Accordion */
   .acc-card {
@@ -147,7 +179,7 @@
   }
   .acc-card.expanded { border-color: color-mix(in srgb, var(--accent) 42%, transparent); }
   .acc-header {
-    width: 100%; border: none; background: transparent; color: #fff;
+    width: 100%; border: none; background: transparent; color: var(--text);
     display: flex; align-items: center; gap: 11px;
     padding: 12px 13px; text-align: left; cursor: pointer;
   }
@@ -270,7 +302,7 @@
   }
   .milestone-item.active { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
   .milestone-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px; }
-  .progress-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+  .progress-track { height: 6px; border-radius: 999px; background: var(--subtle-fill); overflow: hidden; }
   .progress-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
   .milestone-foot { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); margin-top: 5px; }
   .soft-btn {
@@ -289,11 +321,11 @@
     background: transparent; color: var(--text-sec);
     font-size: 11px; font-weight: 700; cursor: pointer;
   }
-  .seg-btn.active { background: #2A2D36; color: #fff; }
+  .seg-btn.active { background: var(--seg-active-bg); color: var(--text); }
 
   /* Inputs */
   .dark-input, .dark-select {
-    background: var(--elevated); color: #fff; border: 1px solid var(--hairline);
+    background: var(--elevated); color: var(--text); border: 1px solid var(--hairline);
     border-radius: 10px; padding: 7px 10px; font-size: 12px; font-family: inherit;
     outline: none;
   }
@@ -354,7 +386,7 @@
   }
   .month-nav-arrow {
     width: 32px; height: 32px; border-radius: 50%; border: none;
-    background: var(--elevated); color: #fff; font-size: 15px; font-weight: 800;
+    background: var(--elevated); color: var(--text); font-size: 15px; font-weight: 800;
     cursor: pointer; display: flex; align-items: center; justify-content: center;
   }
   .month-nav-arrow:disabled { opacity: 0.3; cursor: default; }
@@ -395,7 +427,7 @@
     grid-template-columns: 54px 1fr 68px 68px 36px;
     align-items: center; gap: 4px;
     padding: 8px 14px;
-    background: #000;
+    background: var(--bg);
     border-top: 1px solid var(--hairline);
     border-bottom: 1px solid var(--hairline);
     font-size: 9.5px; font-weight: 800; letter-spacing: 0.6px;
@@ -411,14 +443,14 @@
     padding: 9px 14px;
     background: var(--elevated);
     border-bottom: 1px solid var(--hairline);
-    color: #fff; cursor: pointer; text-align: left;
+    color: var(--text); cursor: pointer; text-align: left;
   }
   .tabular-row {
     display: grid;
     grid-template-columns: 54px 1fr 68px 68px 36px;
     align-items: center; gap: 4px;
     padding: 11px 14px;
-    background: #000;
+    background: var(--bg);
     border-bottom: 1px solid var(--hairline);
     cursor: pointer;
     font-variant-numeric: tabular-nums;
@@ -426,9 +458,9 @@
   .tabular-row:active { background: var(--card); }
   .logbook-menu-dropdown {
     position: absolute; top: 90px; right: 16px; width: 235px; z-index: 46;
-    background: rgba(24,26,32,0.97); backdrop-filter: blur(20px);
-    border: 1px solid rgba(255,255,255,0.13); border-radius: 15px;
-    box-shadow: 0 18px 44px rgba(0,0,0,0.82); overflow: hidden;
+    background: var(--dropdown-bg); backdrop-filter: blur(20px);
+    border: 1px solid var(--hairline); border-radius: 15px;
+    box-shadow: 0 18px 44px rgba(0,0,0,0.35); overflow: hidden;
     display: none;
   }
   .logbook-menu-dropdown.open { display: block; }
@@ -464,7 +496,7 @@
   .tab-bar {
     height: 76px;
     padding: 8px 10px 20px;
-    background: rgba(0,0,0,0.96);
+    background: var(--tab-bg);
     border-top: 1px solid var(--hairline);
     display: grid; grid-template-columns: repeat(4, 1fr);
     flex-shrink: 0; position: relative; z-index: 26;
@@ -491,7 +523,7 @@
   .sheet-backdrop.open { display: flex; }
   .sheet {
     width: 100%; max-height: 90%;
-    background: #0A0B0E;
+    background: var(--sheet-bg);
     border-top: 1px solid var(--hairline);
     border-radius: 26px 26px 0 0;
     padding: 10px 16px 28px;
@@ -535,7 +567,7 @@
     transition: color 0.12s, transform 0.12s;
     user-select: none;
   }
-  .wheel-item.selected { color: #fff; transform: scale(1.06); }
+  .wheel-item.selected { color: var(--text); transform: scale(1.06); }
 
   /* 3x3 Donut Swatch Grid */
   .donut-grid {
@@ -856,6 +888,7 @@ function generateSampleEntries(startKg, dailyDrop, daysTotal) {
 // ==================== APP STATE ====================
 const state = {
   tab: 'summary',
+  themeMode: 'system',
   activeProfileId: 'p1',
   predictionTab: 'eta',
   simDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
@@ -1203,10 +1236,29 @@ function analyze(p) {
 }
 
 // ==================== RENDERING ====================
+const THEME_MODES = {
+  system: { name: 'System', sub: 'Follow Device' },
+  light:  { name: 'Light',  sub: 'Day Mode' },
+  dark:   { name: 'Dark',   sub: 'AMOLED True Black' }
+};
+
+function resolvedColorScheme() {
+  if (state.themeMode === 'light') return 'light';
+  if (state.themeMode === 'dark') return 'dark';
+  return (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+}
+
 function applyTheme() {
   const t = THEMES[activeProfile().theme] || THEMES.sapphire;
   document.documentElement.style.setProperty('--accent', t.c1);
   document.documentElement.style.setProperty('--accent2', t.c2);
+  document.documentElement.dataset.theme = resolvedColorScheme();
+}
+
+if (window.matchMedia) {
+  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+    if (state.themeMode === 'system') render();
+  });
 }
 
 function render() {
@@ -1490,7 +1542,7 @@ function renderSummary(p, s) {
             <span style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--text-muted)">COMPLETE</span>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 13px">
-            <span style="font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;color:${allDone ? 'var(--green)' : '#fff'}">${allDone ? 'Goal Met!' : formatWeight(remKg, u)}</span>
+            <span style="font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;color:${allDone ? 'var(--green)' : 'var(--text)'}">${allDone ? 'Goal Met!' : formatWeight(remKg, u)}</span>
             <span style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--text-muted)">TO GO</span>
           </div>
         </div>
@@ -1506,7 +1558,6 @@ function renderSummary(p, s) {
     <div class="card">
       <div class="card-header">
         <div class="card-title-group"><span class="card-icon">⚡</span><span class="card-title">Weekly Rate</span></div>
-        <span class="badge">${s.isTrueWoW ? 'True WoW' : 'Estimated'}</span>
       </div>
       <div class="metric-grid-2">
         <div class="mini-tile">
@@ -1522,7 +1573,7 @@ function renderSummary(p, s) {
       </div>
     </div>`;
 
-  // 4. Predictions Card (Deluxe)
+  // 4. Predictions Card
   let predBody = '';
   if (state.predictionTab === 'eta') {
     const nmDays = s.nextMilestoneETA ? Math.max(1, Math.ceil((s.nextMilestoneETA - Date.now()) / 86400000)) : null;
@@ -1531,12 +1582,12 @@ function renderSummary(p, s) {
       <div class="metric-grid-2">
         <div class="mini-tile">
           <div class="mini-tile-label">Next Milestone</div>
-          <div class="mini-tile-val" style="color:${s.nextMilestoneETA ? '#fff' : 'var(--amber)'}">${s.nextMilestoneETA ? fmtDateMed(s.nextMilestoneETA) : (s.nextMilestone ? 'Off pace' : 'Complete!')}</div>
+          <div class="mini-tile-val" style="color:${s.nextMilestoneETA ? 'var(--text)' : 'var(--amber)'}">${s.nextMilestoneETA ? fmtDateMed(s.nextMilestoneETA) : (s.nextMilestone ? 'Off pace' : 'Complete!')}</div>
           <div class="mini-tile-sub" style="color:var(--accent)">${nmDays ? `in ${nmDays}d • ${formatWeight(s.nextMilestone.targetKg, u)}` : ''}</div>
         </div>
         <div class="mini-tile">
           <div class="mini-tile-label">Final Goal</div>
-          <div class="mini-tile-val" style="color:${s.finalGoalETA ? '#fff' : 'var(--amber)'}">${s.finalGoalETA ? fmtDateMed(s.finalGoalETA) : 'Off pace'}</div>
+          <div class="mini-tile-val" style="color:${s.finalGoalETA ? 'var(--text)' : 'var(--amber)'}">${s.finalGoalETA ? fmtDateMed(s.finalGoalETA) : 'Off pace'}</div>
           <div class="mini-tile-sub" style="color:var(--accent)">${fgDays ? `in ${fgDays}d • ${formatWeight(p.goalWeightKg, u)}` : `Goal: ${formatWeight(p.goalWeightKg, u)}`}</div>
         </div>
       </div>
@@ -1598,7 +1649,6 @@ function renderSummary(p, s) {
     <div class="card">
       <div class="card-header">
         <div class="card-title-group"><span class="card-icon">✦</span><span class="card-title">Predictions</span></div>
-        <span class="badge">Deluxe</span>
       </div>
       <div class="segmented">
         <button class="seg-btn ${state.predictionTab==='eta'?'active':''}" onclick="state.predictionTab='eta';render()">ETAs</button>
@@ -1608,7 +1658,7 @@ function renderSummary(p, s) {
       ${predBody}
     </div>`;
 
-  // 5. BMI Card (Deluxe)
+  // 5. BMI Card
   const b = s.bmi;
   const minSpan = Math.min(b.healthyMinKg, s.latest.trendKg, p.goalWeightKg);
   const maxSpan = Math.max(b.highestKg, b.healthyMaxKg * 1.15, s.latest.trendKg);
@@ -1624,7 +1674,7 @@ function renderSummary(p, s) {
     const isCur = c.id === b.curCat.id;
     const rng = c.minKg <= 0.1 ? `< ${formatWeight(c.maxKg, u)}` : (c.maxKg ? `${formatWeight(c.minKg, u, false)} – ${formatWeight(c.maxKg, u)}` : `≥ ${formatWeight(c.minKg, u)}`);
     return `<div class="bmi-row" style="background:${isCur ? c.color + '24' : 'transparent'}">
-      <span style="display:flex;align-items:center;gap:7px;font-weight:${isCur?700:500};color:${isCur?'#fff':'var(--text-sec)'}">
+      <span style="display:flex;align-items:center;gap:7px;font-weight:${isCur?700:500};color:${isCur?'var(--text)':'var(--text-sec)'}">
         <span style="width:7px;height:7px;border-radius:50%;background:${c.color}"></span>${c.name}
       </span>
       <span style="font-variant-numeric:tabular-nums;color:${isCur?c.color:'var(--text-sec)'}">${rng}</span>
@@ -1682,11 +1732,11 @@ function openMilestonesSheet() {
     return `
       <div class="milestone-item ${m.isCurrent ? 'active' : ''}">
         <div class="milestone-row">
-          <span style="font-weight:700;color:${m.isCurrent ? '#fff' : 'var(--text-sec)'}">
+          <span style="font-weight:700;color:${m.isCurrent ? 'var(--text)' : 'var(--text-sec)'}">
             ${m.isCompleted ? '✓' : (m.isCurrent ? '◎' : '○')} Milestone ${m.index}
             ${m.isCurrent ? `<span class="badge" style="background:var(--accent);color:#000;margin-left:4px;font-size:9px">ACTIVE</span>` : ''}
           </span>
-          <span style="font-weight:800;font-variant-numeric:tabular-nums;color:${m.isCompleted ? 'var(--green)' : '#fff'}">${formatWeight(m.targetKg, u)}</span>
+          <span style="font-weight:800;font-variant-numeric:tabular-nums;color:${m.isCompleted ? 'var(--green)' : 'var(--text)'}">${formatWeight(m.targetKg, u)}</span>
         </div>
         <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:${barCol}"></div></div>
         <div class="milestone-foot"><span>${pct}%</span>${rightFoot}</div>
@@ -2457,11 +2507,19 @@ function renderSettings(p) {
       </div>`;
   }).join('');
 
-  // 4. Appearance Body (Inline 3x3 Donut Swatches)
+  // 4. Appearance Body (System / Light / Dark + Inline 3x3 Donut Swatches)
+  const modeInfo = THEME_MODES[state.themeMode] || THEME_MODES.system;
   const bodyAppearance = `
-    <div class="acc-row">
-      <span>Surface</span>
-      <span style="color:var(--text-sec);font-weight:600">AMOLED True Black (#000)</span>
+    <div class="acc-row" style="flex-direction:column;align-items:stretch;gap:8px">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <span style="font-weight:600">Theme Mode</span>
+        <span style="color:var(--text-sec);font-weight:600;font-size:11px">${modeInfo.sub}</span>
+      </div>
+      <div class="segmented" style="margin:0">
+        <button class="seg-btn ${state.themeMode==='system'?'active':''}" onclick="state.themeMode='system';render()">System</button>
+        <button class="seg-btn ${state.themeMode==='light'?'active':''}" onclick="state.themeMode='light';render()">Light</button>
+        <button class="seg-btn ${state.themeMode==='dark'?'active':''}" onclick="state.themeMode='dark';render()">Dark</button>
+      </div>
     </div>
     <div class="donut-grid" style="padding:12px 8px;gap:12px">
       ${Object.entries(THEMES).map(([id, t]) => `
@@ -2522,7 +2580,7 @@ function renderSettings(p) {
     renderAccCard('goals', '🧍', 'color-mix(in srgb,var(--accent) 16%,transparent)', 'var(--accent)', 'Profile & Goals', `${p.heightCm} cm • Goal ${formatWeight(p.goalWeightKg, u)}`, bodyGoals) +
     renderAccCard('milestones', '🏁', 'rgba(245,158,11,0.16)', '#F59E0B', 'Milestones', msSub, bodyMilestones) +
     renderAccCard('smoothing', '〰', 'rgba(6,182,212,0.16)', '#06B6D4', 'Smoothing Math', smObj.name, bodySmooth) +
-    renderAccCard('appearance', '🎨', 'color-mix(in srgb,var(--accent) 16%,transparent)', 'var(--accent)', 'Appearance', `AMOLED • ${themeObj.name}`, bodyAppearance) +
+    renderAccCard('appearance', '🎨', 'color-mix(in srgb,var(--accent) 16%,transparent)', 'var(--accent)', 'Appearance', `${modeInfo.name} • ${themeObj.name}`, bodyAppearance) +
     renderAccCard('units', '🔒', 'rgba(34,197,94,0.16)', '#22C55E', 'Units & Privacy', `${u} • Face ID ${p.useFaceID ? 'On' : 'Off'}`, bodyUnits) +
     renderAccCard('sync', '☁', 'rgba(236,72,153,0.16)', '#EC4899', 'Sync & Data', `${state.hkConnected ? 'HealthKit Connected' : 'HealthKit Ready'} • iCloud Active`, bodySync) +
     `<div style="text-align:center;font-size:10px;color:var(--text-muted);padding:6px 0 8px">TrendScale • Version 0.0.2 (Build 2)</div>`

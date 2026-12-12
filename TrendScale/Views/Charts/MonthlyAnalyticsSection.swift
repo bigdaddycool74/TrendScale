@@ -26,7 +26,7 @@ struct MonthNavigatorBar: View {
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(canGoPrev ? .white : AmoledPalette.mutedText.opacity(0.4))
+                    .foregroundStyle(canGoPrev ? AmoledPalette.primaryText : AmoledPalette.mutedText.opacity(0.4))
                     .frame(width: 36, height: 36)
                     .background(AmoledPalette.elevatedSurface, in: Circle())
             }
@@ -53,7 +53,7 @@ struct MonthNavigatorBar: View {
                 HStack(spacing: 6) {
                     Text(currentTitle)
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(accent)
@@ -77,7 +77,7 @@ struct MonthNavigatorBar: View {
             } label: {
                 Image(systemName: "chevron.right")
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(canGoNext ? .white : AmoledPalette.mutedText.opacity(0.4))
+                    .foregroundStyle(canGoNext ? AmoledPalette.primaryText : AmoledPalette.mutedText.opacity(0.4))
                     .frame(width: 36, height: 36)
                     .background(AmoledPalette.elevatedSurface, in: Circle())
             }
@@ -118,7 +118,7 @@ struct MonthlyHeroHeaderCard: View {
                         Text(unit.format(month.endTrendKg, includeUnit: false, decimals: 1))
                             .font(.system(size: 36, weight: .bold, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AmoledPalette.primaryText)
                         if unit != .st {
                             Text(unit.symbol)
                                 .font(.headline.weight(.semibold))
@@ -145,7 +145,7 @@ struct MonthlyHeroHeaderCard: View {
 
             HStack(spacing: 10) {
                 compactMonthPill(label: "Month Low", value: unit.format(month.monthLowKg), color: accent)
-                compactMonthPill(label: "Month High", value: unit.format(month.monthHighKg), color: .white)
+                compactMonthPill(label: "Month High", value: unit.format(month.monthHighKg), color: AmoledPalette.primaryText)
                 let netFav = isLosingGoal ? month.netChangeKg <= 0 : month.netChangeKg >= 0
                 compactMonthPill(
                     label: "Net Shift",
@@ -234,7 +234,7 @@ struct MonthlyPerformanceCard: View {
                 HStack {
                     Text("\(unit.format(month.startTrendKg)) → \(unit.format(month.endTrendKg))")
                         .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                     Spacer()
                     Text(unit.formatDelta(month.netChangeKg, includeUnit: true, decimals: 1))
                         .font(.subheadline.weight(.bold).monospacedDigit())
@@ -273,7 +273,7 @@ struct MonthlyPerformanceCard: View {
                 monthlyGridTile(
                     title: "Month Range",
                     primaryValue: "\(unit.format(month.monthLowKg, includeUnit: false)) – \(unit.format(month.monthHighKg, includeUnit: true))",
-                    primaryColor: .white,
+                    primaryColor: AmoledPalette.primaryText,
                     subtitle: "Low to High scale"
                 )
 
@@ -385,14 +385,14 @@ struct MonthlyComparisonBarChartCard: View {
                     Text(String(format: "%.1f", abs(barVal)))
                         .font(.system(size: 10, weight: isSelected ? .bold : .medium, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(isSelected ? .white : AmoledPalette.secondaryText)
+                        .foregroundStyle(isSelected ? AmoledPalette.primaryText : AmoledPalette.secondaryText)
                 }
             }
             .chartXSelection(value: $selectedBarKey)
             .chartYAxis {
                 AxisMarks(position: .trailing) { _ in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6))
-                        .foregroundStyle(Color.white.opacity(0.08))
+                        .foregroundStyle(AmoledPalette.hairline)
                     AxisValueLabel()
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AmoledPalette.secondaryText)

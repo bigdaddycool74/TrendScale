@@ -74,7 +74,7 @@ struct SummaryView: View {
                 ToolbarItem(placement: .principal) {
                     Text("\(profile.name)'s Summary")
                         .font(.headline.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
@@ -124,7 +124,7 @@ struct SummaryView: View {
 
                 Text(profile.name)
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AmoledPalette.primaryText)
                     .lineLimit(1)
 
                 Image(systemName: "chevron.down")
@@ -174,7 +174,7 @@ struct SummaryView: View {
 
             Text("Welcome to TrendScale")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(AmoledPalette.primaryText)
 
             Text("Log your first weigh-in or load realistic sample data to explore smoothed trends, milestones, predictions, and BMI analytics.")
                 .font(.caption)

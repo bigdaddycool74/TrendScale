@@ -26,7 +26,7 @@ struct PeriodStatsCard: View {
                 statTile("Period Change", unit.formatDelta(periodDelta, includeUnit: true, decimals: 1),
                          (isLosingGoal ? periodDelta <= 0 : periodDelta >= 0) ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
                 statTile("Period Low", unit.format(periodLow), accent)
-                statTile("Period High", unit.format(periodHigh), .white)
+                statTile("Period High", unit.format(periodHigh), AmoledPalette.primaryText)
                 statTile("Avg Fluctuation", "±\(unit.format(avgAbsDelta, includeUnit: true, decimals: 2))", AmoledPalette.secondaryText)
             }
         }
@@ -58,7 +58,7 @@ struct EmptyChartCard: View {
                 .foregroundStyle(accent)
             Text("No Chart Data Yet")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(AmoledPalette.primaryText)
             Text("Log at least 2 weigh-ins to plot your moving-average curve, daily stems, and 30-day variance shading.")
                 .font(.caption)
                 .foregroundStyle(AmoledPalette.secondaryText)

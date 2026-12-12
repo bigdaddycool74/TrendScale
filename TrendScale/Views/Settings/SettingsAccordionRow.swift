@@ -23,7 +23,7 @@ struct SettingsAccordionRow<Content: View>: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AmoledPalette.primaryText)
                         Text(subtitle)
                             .font(.caption2)
                             .foregroundStyle(AmoledPalette.secondaryText)
@@ -79,7 +79,7 @@ struct SettingsNumericFieldRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AmoledPalette.primaryText)
                 if let subtitle {
                     Text(subtitle)
                         .font(.caption2)
@@ -91,7 +91,7 @@ struct SettingsNumericFieldRow: View {
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .font(.subheadline.weight(.bold).monospacedDigit())
-                .foregroundStyle(.white)
+                .foregroundStyle(AmoledPalette.primaryText)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .frame(width: 82)
@@ -137,7 +137,7 @@ struct SettingsProfileHeaderCard: View {
                         HStack(spacing: 6) {
                             Text(profile.name)
                                 .font(.headline.weight(.bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(AmoledPalette.primaryText)
                                 .lineLimit(1)
 
                             Image(systemName: "pencil")

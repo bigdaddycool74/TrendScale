@@ -45,7 +45,7 @@ struct EditProfileSheet: View {
                             .textInputAutocapitalization(.words)
                             .disableAutocorrection(true)
                             .font(.body.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AmoledPalette.primaryText)
                             .padding(13)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -81,7 +81,7 @@ struct EditProfileSheet: View {
                                 } label: {
                                     ZStack {
                                         Circle()
-                                            .strokeBorder(isSelected ? Color.white : Color.clear, lineWidth: 2)
+                                            .strokeBorder(isSelected ? AmoledPalette.primaryText : Color.clear, lineWidth: 2)
                                             .frame(width: 32, height: 32)
                                         Circle()
                                             .fill(theme.primaryColor)
@@ -121,7 +121,6 @@ struct EditProfileSheet: View {
         }
         .presentationDetents([.height(420), .medium])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
     }
 
     private var avatarInitial: String {
@@ -208,7 +207,6 @@ struct ManageProfilesSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
     }
 
     private func profileRow(_ item: UserProfile) -> some View {
@@ -241,7 +239,7 @@ struct ManageProfilesSheet: View {
                         HStack(spacing: 6) {
                             Text(item.name)
                                 .font(.body.weight(.bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(AmoledPalette.primaryText)
                             if isActive {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.caption)

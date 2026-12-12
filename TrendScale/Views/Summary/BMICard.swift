@@ -43,7 +43,7 @@ struct BMICard: View {
 
                     Text(bmi.currentCategory.name)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(bmi.currentCategory.color.opacity(0.20), in: Capsule())
@@ -93,7 +93,7 @@ struct BMICard: View {
 
                                 Text(cat.name)
                                     .font(.caption.weight(isCurrent ? .bold : .medium))
-                                    .foregroundStyle(isCurrent ? .white : AmoledPalette.secondaryText)
+                                    .foregroundStyle(isCurrent ? AmoledPalette.primaryText : AmoledPalette.secondaryText)
 
                                 Spacer()
 
@@ -159,7 +159,7 @@ struct BMICard: View {
                     // Goal marker (subtle hollow ring)
                     let goalX = normalizedX(goalKg) * width
                     Circle()
-                        .strokeBorder(.white, lineWidth: 2)
+                        .strokeBorder(AmoledPalette.primaryText, lineWidth: 2)
                         .background(Circle().fill(AmoledPalette.background))
                         .frame(width: 12, height: 12)
                         .offset(x: max(0, min(width - 12, goalX - 6)))

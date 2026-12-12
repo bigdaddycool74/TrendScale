@@ -34,8 +34,7 @@ struct PredictionsCard: View {
             SectionCardHeader(
                 title: "Predictions",
                 icon: "wand.and.stars",
-                accent: accent,
-                trailingBadge: "Deluxe"
+                accent: accent
             )
 
             Picker("Prediction View", selection: $selectedMode) {
@@ -104,7 +103,7 @@ struct PredictionsCard: View {
             if let date = etaDate {
                 Text(date.formatted(.dateTime.month(.abbreviated).day().year()))
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AmoledPalette.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
 
@@ -251,7 +250,7 @@ struct PredictionsCard: View {
                             .foregroundStyle(AmoledPalette.mutedText)
                         Text(unit.formatRatePerWeek(requiredRateKgPerWk))
                             .font(.title3.weight(.bold).monospacedDigit())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AmoledPalette.primaryText)
                     }
 
                     Spacer()

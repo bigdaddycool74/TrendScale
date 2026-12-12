@@ -22,7 +22,7 @@ struct LockScreenOverlay: View {
                 VStack(spacing: 8) {
                     Text("TrendScale Locked")
                         .font(.title2.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
 
                     Text("Authenticate with \(lockManager.biometryDisplayName) to view your weight analytics.")
                         .font(.subheadline)

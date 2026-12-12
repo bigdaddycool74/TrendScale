@@ -25,7 +25,7 @@ struct ChartInspectorBanner: View {
                 if let date = pt?.date {
                     Text(date.formatted(.dateTime.month(.abbreviated).day().year()))
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AmoledPalette.primaryText)
                 }
             }
 
@@ -34,7 +34,7 @@ struct ChartInspectorBanner: View {
                     inspectorMetric(
                         label: "Scale",
                         value: unit.format(pt.rawWeightKg, includeUnit: true, decimals: 1),
-                        color: .white
+                        color: AmoledPalette.primaryText
                     )
 
                     inspectorMetric(
@@ -143,7 +143,7 @@ struct WeightTrendChartCard: View {
                         yStart: .value("Trend", unit.chartValue(fromKg: pt.trendWeightKg)),
                         yEnd: .value("Scale", unit.chartValue(fromKg: pt.rawWeightKg))
                     )
-                    .foregroundStyle(Color.white.opacity(0.22))
+                    .foregroundStyle(AmoledPalette.primaryText.opacity(0.22))
                     .lineStyle(StrokeStyle(lineWidth: 1.0))
                 }
 
@@ -168,13 +168,13 @@ struct WeightTrendChartCard: View {
                         y: .value("Scale", unit.chartValue(fromKg: pt.rawWeightKg))
                     )
                     .symbolSize(filteredPoints.count > 60 ? 18 : 30)
-                    .foregroundStyle(isFavorable ? AmoledPalette.positiveGreen : Color.white.opacity(0.82))
+                    .foregroundStyle(isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.primaryText.opacity(0.82))
                 }
 
                 // 6. Active Scrub Highlight Rule & Marker
                 if let sel = selectedPoint {
                     RuleMark(x: .value("Selected", sel.date))
-                        .foregroundStyle(Color.white.opacity(0.45))
+                        .foregroundStyle(AmoledPalette.primaryText.opacity(0.45))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
 
                     PointMark(
@@ -189,7 +189,7 @@ struct WeightTrendChartCard: View {
                         y: .value("Selected Scale", unit.chartValue(fromKg: sel.rawWeightKg))
                     )
                     .symbolSize(60)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AmoledPalette.primaryText)
                 }
             }
             .chartYScale(domain: yDomain)
@@ -197,7 +197,7 @@ struct WeightTrendChartCard: View {
             .chartYAxis {
                 AxisMarks(position: .trailing) { _ in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6))
-                        .foregroundStyle(Color.white.opacity(0.08))
+                        .foregroundStyle(AmoledPalette.hairline)
                     AxisValueLabel()
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AmoledPalette.secondaryText)
@@ -206,7 +206,7 @@ struct WeightTrendChartCard: View {
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 5)) { _ in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                        .foregroundStyle(Color.white.opacity(0.05))
+                        .foregroundStyle(AmoledPalette.hairline)
                     AxisValueLabel()
                         .font(.caption2)
                         .foregroundStyle(AmoledPalette.secondaryText)
@@ -232,7 +232,7 @@ struct ChartLayerTogglesBar: View {
             Toggle(isOn: $showVarianceBand) {
                 Label("30d Variance", systemImage: "waveform.path.ecg")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AmoledPalette.primaryText)
             }
             .tint(accent)
             .padding(.horizontal, 12)
@@ -243,7 +243,7 @@ struct ChartLayerTogglesBar: View {
             Toggle(isOn: $showReferenceLines) {
                 Label("Goal Lines", systemImage: "line.3.horizontal.decrease")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AmoledPalette.primaryText)
             }
             .tint(accent)
             .padding(.horizontal, 12)

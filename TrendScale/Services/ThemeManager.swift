@@ -1,6 +1,48 @@
 import SwiftUI
+import UIKit
 
-/// 9 curated accent color themes designed to pop cleanly against AMOLED True Black (#000000).
+/// Root appearance preference persisted in `@AppStorage("appThemeMode")`.
+enum AppThemeMode: String, CaseIterable, Identifiable {
+    case system = "system"
+    case light = "light"
+    case dark = "dark"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .system: return "System"
+        case .light:  return "Light"
+        case .dark:   return "Dark"
+        }
+    }
+
+    var surfaceSubtitle: String {
+        switch self {
+        case .system: return "Follow Device"
+        case .light:  return "Day Mode"
+        case .dark:   return "AMOLED True Black"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light:  return "sun.max.fill"
+        case .dark:   return "moon.fill"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light:  return .light
+        case .dark:   return .dark
+        }
+    }
+}
+
+/// 9 curated accent color themes designed to pop cleanly in both AMOLED True Black and Light mode.
 enum AccentTheme: String, CaseIterable, Identifiable, Codable {
     case sapphire = "sapphire"
     case emerald = "emerald"
@@ -79,18 +121,29 @@ enum AccentTheme: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// Shared AMOLED True Black surface tokens.
+/// Adaptive semantic surface & text tokens:
+/// - Dark mode: AMOLED True Black (#000000) with dark slate cards (#0E0F12)
+/// - Light mode: Clean light-gray canvas (#F2F2F7) with crisp white cards (#FFFFFF) and dark text
 enum AmoledPalette {
-    static let background = Color(hex: 0x000000)
-    static let cardSurface = Color(hex: 0x0E0F12)
-    static let elevatedSurface = Color(hex: 0x16181D)
-    static let hairline = Color.white.opacity(0.08)
-    static let primaryText = Color.white
-    static let secondaryText = Color(hex: 0x9CA3AF)
-    static let mutedText = Color(hex: 0x6B7280)
-    static let positiveGreen = Color(hex: 0x22C55E)
-    static let negativeRed = Color(hex: 0xEF4444)
-    static let warningAmber = Color(hex: 0xF59E0B)
+    static let background = Color.adaptive(light: 0xF2F2F7, dark: 0x000000)
+    static let cardSurface = Color.adaptive(light: 0xFFFFFF, dark: 0x0E0F12)
+    static let elevatedSurface = Color.adaptive(light: 0xF2F3F7, dark: 0x16181D)
+    static let hairline = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.white.withAlphaComponent(0.08)
+            : UIColor.black.withAlphaComponent(0.08)
+    })
+    static let subtleFill = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.white.withAlphaComponent(0.08)
+            : UIColor.black.withAlphaComponent(0.06)
+    })
+    static let primaryText = Color.adaptive(light: 0x111827, dark: 0xFFFFFF)
+    static let secondaryText = Color.adaptive(light: 0x4B5563, dark: 0x9CA3AF)
+    static let mutedText = Color.adaptive(light: 0x6B7280, dark: 0x6B7280)
+    static let positiveGreen = Color.adaptive(light: 0x16A34A, dark: 0x22C55E)
+    static let negativeRed = Color.adaptive(light: 0xDC2626, dark: 0xEF4444)
+    static let warningAmber = Color.adaptive(light: 0xD97706, dark: 0xF59E0B)
 }
 
 extension Color {
@@ -99,5 +152,15 @@ extension Color {
         let g = Double((hex >> 8) & 0xFF) / 255.0
         let b = Double(hex & 0xFF) / 255.0
         self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+    }
+
+    static func adaptive(light lightHex: UInt32, dark darkHex: UInt32, alpha: CGFloat = 1.0) -> Color {
+        Color(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? darkHex : lightHex
+            let r = CGFloat((hex >> 16) & 0xFF) / 255.0
+            let g = CGFloat((hex >> 8) & 0xFF) / 255.0
+            let b = CGFloat(hex & 0xFF) / 255.0
+            return UIColor(red: r, green: g, blue: b, alpha: alpha)
+        })
     }
 }
