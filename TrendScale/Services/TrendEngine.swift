@@ -176,8 +176,9 @@ enum TrendEngine {
         let activePoints: [TrendPoint]
 
         if let baselineDate = profile.startDate {
-            let before = sortedAll.filter { $0.date < baselineDate }
-            let after = sortedAll.filter { $0.date >= baselineDate }
+            let baselineDayStart = Calendar.current.startOfDay(for: baselineDate)
+            let before = sortedAll.filter { $0.date < baselineDayStart }
+            let after = sortedAll.filter { $0.date >= baselineDayStart }
             let beforePts = computeTrendSeries(entries: before, method: method)
             let afterPts = computeTrendSeries(entries: after, method: method)
             allPoints = attachPrior30dBaseline(to: beforePts + afterPts)
@@ -243,8 +244,9 @@ enum TrendEngine {
         let rate30d = computeWeeklyRate30d(points: workingPoints)
         let rate90d = computeWeeklyRate(days: 90, minFallbackDays: 21.0, points: workingPoints)
         let rateAllTime: Double? = {
-            guard let first = workingPoints.first else { return nil }
-            let days = latest.date.timeIntervalSince(first.date) / 86400.0
+            let anchorDate = profile.startDate.map { Calendar.current.startOfDay(for: $0) } ?? workingPoints.first?.date
+            guard let startAnchor = anchorDate else { return nil }
+            let days = latest.date.timeIntervalSince(startAnchor) / 86400.0
             guard days >= 2.0 else { return nil }
             return ((currentTrendKg - effectiveStartKg) / days) * 7.0
         }()
@@ -272,8 +274,13 @@ enum TrendEngine {
             return abs(latest.date.timeIntervalSince(achievedDate)) <= 3 * 86400
         })
 
-        // Predictions
-        let effectiveRate = rate30d ?? rate7d
+        // Predictions (blend 7d + 30d when both exist for a responsive yet stable current pace)
+        let effectiveRate: Double? = {
+            if let r7 = rate7d, let r30 = rate30d {
+                return (r7 + r30) / 2.0
+            }
+            return rate30d ?? rate7d
+        }()
         let predictions = computePredictions(
             currentTrendKg: currentTrendKg,
             goalKg: goalKg,

@@ -311,6 +311,10 @@ struct SettingsView: View {
     private var profileGoalsSubtitle: String {
         let h = "\(Int(activeProfile.heightCm.rounded())) cm"
         let g = "Goal \(unit.format(activeProfile.goalWeightKg))"
+        if let startDate = activeProfile.startDate {
+            let d = startDate.formatted(.dateTime.month(.abbreviated).day())
+            return "\(h) • \(g) • From \(d)"
+        }
         return "\(h) • \(g)"
     }
 

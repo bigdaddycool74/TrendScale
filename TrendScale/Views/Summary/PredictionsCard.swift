@@ -7,12 +7,12 @@ struct PredictionsCard: View {
     let accent: Color
 
     @State private var simulatorDate: Date = Calendar.current.date(byAdding: .day, value: 30, to: Date()) ?? Date()
-    @State private var selectedMode: PredictionTab = .eta
+    @State private var selectedMode: PredictionTab = .forecast
     /// Optional hypothetical weekly rate (kg/wk) for "What-If" Date Sim without modifying real data.
     @State private var customSimWeeklyRateKg: Double? = nil
 
     enum PredictionTab: String, CaseIterable, Identifiable {
-        case eta = "ETAs"
+        case forecast = "Forecast"
         case simulator = "Date Sim"
         case commitment = "Commit"
         var id: String { rawValue }
@@ -47,8 +47,8 @@ struct PredictionsCard: View {
             .pickerStyle(.segmented)
 
             switch selectedMode {
-            case .eta:
-                etaSection
+            case .forecast:
+                forecastSection
             case .simulator:
                 simulatorSection
             case .commitment:
@@ -58,43 +58,78 @@ struct PredictionsCard: View {
         .amoledCard()
     }
 
-    // MARK: - ETA Subview with Confidence Range (7d vs 30d)
+    // MARK: - Forecast Subview (Compact Pace Bar + Clean Horizontal Rows)
 
     @ViewBuilder
-    private var etaSection: some View {
+    private var forecastSection: some View {
         if let pred = summary.predictions, let currentKg = summary.currentTrendWeightKg {
-            let paceStatusFallback: String = {
-                if abs(pred.effectiveWeeklyRateKg) < 0.03 { return "Pace flat" }
-                return pred.isMovingTowardGoal ? "Calculating" : "Off pace"
-            }()
+            let paceFallback: String = abs(pred.effectiveWeeklyRateKg) < 0.03 ? "Pace flat" : "Off pace"
+            let goalReached = abs(currentKg - profile.goalWeightKg) < 0.1
+            let fourWeeksDate = Calendar.current.date(byAdding: .day, value: 28, to: Date()) ?? Date().addingTimeInterval(28 * 86400)
+            let projected4WkKg = TrendEngine.projectWeight(
+                from: currentKg,
+                weeklyRateKg: pred.effectiveWeeklyRateKg,
+                targetDate: fourWeeksDate
+            )
 
-            VStack(spacing: 10) {
-                HStack(spacing: 10) {
-                    etaTile(
-                        title: "Next Milestone",
-                        targetWeight: summary.nextMilestone.map { unit.format($0.targetWeightKg) } ?? "Achieved",
-                        etaDate: pred.nextMilestoneETA,
-                        etaRange: pred.nextMilestoneETARange,
-                        fallback: summary.nextMilestone == nil ? "Complete!" : paceStatusFallback
-                    )
+            VStack(spacing: 12) {
+                // Compact Pace Summary Bar
+                HStack(spacing: 7) {
+                    Image(systemName: "bolt.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(AmoledPalette.primaryText)
 
-                    etaTile(
-                        title: "Final Goal",
-                        targetWeight: unit.format(profile.goalWeightKg),
-                        etaDate: pred.finalGoalETA,
-                        etaRange: pred.finalGoalETARange,
-                        fallback: abs(currentKg - profile.goalWeightKg) < 0.1 ? "Goal Reached!" : paceStatusFallback
-                    )
+                    Text(paceSummaryBarText(pred: pred))
+                        .font(.caption.weight(.medium).monospacedDigit())
+                        .foregroundStyle(AmoledPalette.primaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+
+                    Spacer(minLength: 0)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(AmoledPalette.elevatedSurface)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(AmoledPalette.hairline, lineWidth: 1)
+                        )
+                )
 
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "info.circle")
-                        .font(.caption2)
-                        .foregroundStyle(AmoledPalette.mutedText)
-                        .padding(.top, 1)
-                    Text(etaFooterText(pred: pred))
-                        .font(.caption2)
-                        .foregroundStyle(AmoledPalette.secondaryText)
+                // Clean Horizontal Forecast Rows
+                VStack(spacing: 0) {
+                    if let nextM = summary.nextMilestone {
+                        forecastRow(
+                            primaryLeft: unit.format(nextM.targetWeightKg, includeUnit: true, decimals: 1),
+                            secondaryLeft: "Milestone \(nextM.index)",
+                            etaDate: pred.nextMilestoneETA,
+                            fallbackTitle: paceFallback,
+                            fallbackColor: AmoledPalette.warningAmber
+                        )
+
+                        Divider().overlay(AmoledPalette.hairline)
+                    }
+
+                    forecastRow(
+                        primaryLeft: unit.format(profile.goalWeightKg, includeUnit: true, decimals: 1),
+                        secondaryLeft: "Goal Weight",
+                        etaDate: goalReached ? nil : pred.finalGoalETA,
+                        fallbackTitle: goalReached ? "Goal Reached!" : paceFallback,
+                        fallbackColor: goalReached ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber
+                    )
+
+                    Divider().overlay(AmoledPalette.hairline)
+
+                    forecastRow(
+                        primaryLeft: unit.format(projected4WkKg, includeUnit: true, decimals: 1),
+                        secondaryLeft: "In 4 Weeks",
+                        etaDate: fourWeeksDate,
+                        fallbackTitle: "",
+                        fallbackColor: AmoledPalette.secondaryText,
+                        fixedDays: 28
+                    )
                 }
             }
         } else {
@@ -104,71 +139,65 @@ struct PredictionsCard: View {
         }
     }
 
-    private func etaFooterText(pred: PredictionSummary) -> String {
+    private func compactRateNumber(_ kgPerWeek: Double) -> String {
+        let val = unit == .kg ? kgPerWeek : kgPerWeek * WeightUnit.lbsPerKg
+        let sign = val > 0.005 ? "+" : ""
+        return String(format: "%@%.2f", sign, val)
+    }
+
+    private func paceSummaryBarText(pred: PredictionSummary) -> String {
+        let currentStr = unit.formatRatePerWeek(pred.effectiveWeeklyRateKg)
         if let r7 = pred.rate7dKg, let r30 = pred.rate30dKg {
-            return "Range compares 7d (\(unit.formatRatePerWeek(r7))) vs 30d (\(unit.formatRatePerWeek(r30))) velocity."
+            return "Current Pace: \(currentStr) (7d: \(compactRateNumber(r7)) • 30d: \(compactRateNumber(r30)))"
         }
-        return "Projected at current trend velocity (\(unit.formatRatePerWeek(pred.effectiveWeeklyRateKg)))."
+        return "Current Pace: \(currentStr)"
     }
 
-    private func formatDateWindow(_ range: ClosedRange<Date>) -> String {
-        let cal = Calendar.current
-        let y1 = cal.component(.year, from: range.lowerBound)
-        let y2 = cal.component(.year, from: range.upperBound)
-        if y1 == y2 {
-            let startStr = range.lowerBound.formatted(.dateTime.month(.abbreviated).day())
-            let endStr = range.upperBound.formatted(.dateTime.month(.abbreviated).day().year())
-            return "Est. \(startStr) – \(endStr)"
-        } else {
-            let startStr = range.lowerBound.formatted(.dateTime.month(.abbreviated).day().year())
-            let endStr = range.upperBound.formatted(.dateTime.month(.abbreviated).day().year())
-            return "Est. \(startStr) – \(endStr)"
+    private func formatForecastDate(_ date: Date) -> String {
+        let daysAhead = date.timeIntervalSince(Date()) / 86400.0
+        if daysAhead > 300 {
+            return date.formatted(.dateTime.month(.abbreviated).day().year())
         }
+        return date.formatted(.dateTime.month(.abbreviated).day())
     }
 
-    private func etaTile(
-        title: String,
-        targetWeight: String,
+    private func forecastRow(
+        primaryLeft: String,
+        secondaryLeft: String,
         etaDate: Date?,
-        etaRange: ClosedRange<Date>?,
-        fallback: String
+        fallbackTitle: String,
+        fallbackColor: Color,
+        fixedDays: Int? = nil
     ) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(AmoledPalette.secondaryText)
-
-            if let date = etaDate {
-                Text(date.formatted(.dateTime.month(.abbreviated).day().year()))
-                    .font(.subheadline.weight(.bold))
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(primaryLeft)
+                    .font(.headline.weight(.bold).monospacedDigit())
                     .foregroundStyle(AmoledPalette.primaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                Text(secondaryLeft)
+                    .font(.caption)
+                    .foregroundStyle(AmoledPalette.secondaryText)
+            }
 
-                let days = max(1, Int(ceil(date.timeIntervalSince(Date()) / 86400.0)))
-                Text("in \(days)d • \(targetWeight)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(accent)
+            Spacer()
 
-                if let range = etaRange {
-                    Text(formatDateWindow(range))
-                        .font(.system(size: 9.5, weight: .medium))
+            VStack(alignment: .trailing, spacing: 2) {
+                if let date = etaDate {
+                    let days = fixedDays ?? max(1, Int(ceil(date.timeIntervalSince(Date()) / 86400.0)))
+                    Text(formatForecastDate(date))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(AmoledPalette.primaryText)
+                    Text("in \(days)d")
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(AmoledPalette.secondaryText)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.85)
+                } else {
+                    Text(fallbackTitle)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(fallbackColor)
                 }
-            } else {
-                Text(fallback)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(AmoledPalette.warningAmber)
-                Text("Target: \(targetWeight)")
-                    .font(.caption2)
-                    .foregroundStyle(AmoledPalette.mutedText)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.vertical, 10)
     }
 
     // MARK: - Interactive "What-If" Pace & Date Simulator

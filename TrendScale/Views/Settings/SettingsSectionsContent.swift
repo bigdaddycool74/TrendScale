@@ -14,24 +14,42 @@ struct ProfileGoalsSectionBody: View {
     let onCommitGoalWeight: () -> Void
     let onCommitStartWeightOverride: () -> Void
 
-    private var startOverEnabledBinding: Binding<Bool> {
+    private var customStartDateEnabledBinding: Binding<Bool> {
         Binding(
             get: { activeProfile.startDate != nil },
             set: { enabled in
-                activeProfile.startDate = enabled ? Calendar.current.startOfDay(for: Date()) : nil
+                if enabled {
+                    let defaultDate = activeProfile.sortedEntriesAscending.first?.date ?? Date()
+                    activeProfile.startDate = Calendar.current.startOfDay(for: defaultDate)
+                } else {
+                    activeProfile.startDate = nil
+                }
                 WidgetSnapshotSync.publish(for: activeProfile)
             }
         )
     }
 
-    private var startOverDateBinding: Binding<Date> {
+    private var startDateBinding: Binding<Date> {
         Binding(
             get: { activeProfile.startDate ?? Date() },
             set: {
-                activeProfile.startDate = $0
+                activeProfile.startDate = Calendar.current.startOfDay(for: $0)
                 WidgetSnapshotSync.publish(for: activeProfile)
             }
         )
+    }
+
+    private var hasCustomStartingPoint: Bool {
+        activeProfile.startDate != nil || activeProfile.startWeightKg != nil
+    }
+
+    /// Suggests the closest logged weight on or after the chosen start date so the user
+    /// can tap once to fill their Starting Point weight if desired.
+    private var nearestEntryForStartDate: WeightEntry? {
+        guard let startDate = activeProfile.startDate else { return nil }
+        let dayStart = Calendar.current.startOfDay(for: startDate)
+        let sorted = activeProfile.sortedEntriesAscending
+        return sorted.first(where: { $0.date >= dayStart }) ?? sorted.last
     }
 
     var body: some View {
@@ -52,47 +70,109 @@ struct ProfileGoalsSectionBody: View {
                 onCommit: onCommitGoalWeight
             )
 
-            SettingsNumericFieldRow(
-                title: "Start Weight Override",
-                subtitle: "Blank uses first entry",
-                text: $startWeightOverrideText,
-                unitLabel: unit == .st ? "lbs" : unit.symbol,
-                placeholder: "Auto",
-                onCommit: onCommitStartWeightOverride
-            )
-
-            Toggle(isOn: startOverEnabledBinding) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Start Over Baseline Date")
-                        .font(.subheadline.weight(.medium))
+            // Unified Starting Point Card (Baseline Date + Baseline Weight)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "flag.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(accent)
+                    Text("Starting Point")
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(AmoledPalette.primaryText)
-                    Text("Resets milestones & trend baseline without deleting logs")
-                        .font(.caption2)
-                        .foregroundStyle(AmoledPalette.mutedText)
-                }
-            }
-            .tint(accent)
-            .padding(11)
-            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            if activeProfile.startDate != nil {
-                HStack {
-                    Text("Baseline Date")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(AmoledPalette.primaryText)
                     Spacer()
-                    DatePicker(
-                        "Baseline Date",
-                        selection: startOverDateBinding,
-                        in: ...Date(),
-                        displayedComponents: .date
-                    )
-                    .labelsHidden()
-                    .tint(accent)
+
+                    if hasCustomStartingPoint {
+                        Button("Reset") {
+                            activeProfile.startDate = nil
+                            activeProfile.startWeightKg = nil
+                            startWeightOverrideText = ""
+                            WidgetSnapshotSync.publish(for: activeProfile)
+                        }
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(accent)
+                    }
                 }
-                .padding(11)
-                .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                Text("Anchor All Time loss, Net Change, and milestones to when your current phase began. All historical weigh-ins stay preserved in Logbook and Charts.")
+                    .font(.caption2)
+                    .foregroundStyle(AmoledPalette.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Toggle(isOn: customStartDateEnabledBinding) {
+                    Text("Custom Start Date")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AmoledPalette.primaryText)
+                }
+                .tint(accent)
+
+                if activeProfile.startDate != nil {
+                    HStack {
+                        Text("Baseline Date")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AmoledPalette.secondaryText)
+                        Spacer()
+                        DatePicker(
+                            "Baseline Date",
+                            selection: startDateBinding,
+                            in: ...Date(),
+                            displayedComponents: .date
+                        )
+                        .labelsHidden()
+                        .tint(accent)
+                    }
+                }
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Baseline Weight")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AmoledPalette.primaryText)
+                        Text(activeProfile.startDate != nil ? "Blank uses first log on/after date" : "Blank uses earliest weigh-in")
+                            .font(.system(size: 10))
+                            .foregroundStyle(AmoledPalette.mutedText)
+                    }
+                    Spacer()
+                    TextField("Auto", text: $startWeightOverrideText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(AmoledPalette.primaryText)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(width: 82)
+                        .background(AmoledPalette.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .onSubmit { onCommitStartWeightOverride() }
+                        .onChange(of: startWeightOverrideText) { _, _ in onCommitStartWeightOverride() }
+
+                    Text(unit == .st ? "lbs" : unit.symbol)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AmoledPalette.secondaryText)
+                        .frame(width: 28, alignment: .leading)
+                }
+
+                if let nearest = nearestEntryForStartDate, activeProfile.startWeightKg == nil {
+                    Button {
+                        let displayUnit: WeightUnit = unit == .st ? .lbs : unit
+                        startWeightOverrideText = String(format: "%.1f", displayUnit.fromKg(nearest.weightKg))
+                        onCommitStartWeightOverride()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkles")
+                                .font(.caption2)
+                            Text("Use \(unit.format(nearest.weightKg, includeUnit: true, decimals: 1)) from \(nearest.date.formatted(.dateTime.month(.abbreviated).day().year()))")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
+            .padding(12)
+            .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }
 }
