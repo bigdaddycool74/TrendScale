@@ -35,28 +35,35 @@ struct BMICard: View {
 
             if let bmi = summary.bmi, let currentKg = summary.currentTrendWeightKg {
                 // Current BMI readout
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(String(format: "%.1f", bmi.currentBMI))
                         .font(.system(size: 34, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(bmi.currentCategory.color)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
 
                     Text(bmi.currentCategory.name)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AmoledPalette.primaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(bmi.currentCategory.color.opacity(0.20), in: Capsule())
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("Healthy Range")
                             .font(.caption2)
                             .foregroundStyle(AmoledPalette.mutedText)
+                            .lineLimit(1)
                         Text("\(unit.format(bmi.healthyMinKg, includeUnit: false))–\(unit.format(bmi.healthyMaxKg, includeUnit: true))")
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(AmoledPalette.positiveGreen)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
 

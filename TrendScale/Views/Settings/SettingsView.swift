@@ -239,6 +239,9 @@ struct SettingsView: View {
                     showingManageProfiles = true
                 }
             }
+            .onDisappear {
+                WidgetSnapshotSync.publish(for: activeProfile, summary: summary)
+            }
             .onChange(of: openProfilesManager) { _, shouldOpen in
                 if shouldOpen {
                     openProfilesManager = false
@@ -376,7 +379,6 @@ struct SettingsView: View {
             let kg = displayUnit.toKg(val)
             if kg >= 25 && kg <= 350 {
                 activeProfile.goalWeightKg = kg
-                WidgetSnapshotSync.publish(for: activeProfile)
             }
         }
     }
@@ -385,7 +387,6 @@ struct SettingsView: View {
         let trimmed = startWeightOverrideText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             activeProfile.startWeightKg = nil
-            WidgetSnapshotSync.publish(for: activeProfile)
             return
         }
         let displayUnit: WeightUnit = unit == .st ? .lbs : unit
@@ -393,7 +394,6 @@ struct SettingsView: View {
             let kg = displayUnit.toKg(val)
             if kg >= 25 && kg <= 350 {
                 activeProfile.startWeightKg = kg
-                WidgetSnapshotSync.publish(for: activeProfile)
             }
         }
     }

@@ -28,6 +28,7 @@ struct SettingsAccordionRow<Content: View>: View {
                             .font(.caption2)
                             .foregroundStyle(AmoledPalette.secondaryText)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
 
                     Spacer()
@@ -148,6 +149,8 @@ struct SettingsProfileHeaderCard: View {
                         Text("\(entryCount) \(entryCount == 1 ? "entry" : "entries") • Tap to rename")
                             .font(.caption2)
                             .foregroundStyle(AmoledPalette.secondaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
                 .contentShape(Rectangle())

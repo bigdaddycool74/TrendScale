@@ -111,14 +111,6 @@ enum AccentTheme: String, CaseIterable, Identifiable, Codable {
         case .sand:     return Color(hex: 0xE7D3B1)
         }
     }
-
-    var gradient: LinearGradient {
-        LinearGradient(
-            colors: [primaryColor, secondaryColor],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
 }
 
 /// Adaptive semantic surface & text tokens:

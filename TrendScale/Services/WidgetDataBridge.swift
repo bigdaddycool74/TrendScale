@@ -28,10 +28,6 @@ struct WidgetSnapshot: Codable, Equatable {
         String(format: "%.1f %@", smoothedWeight, unit)
     }
 
-    var formattedRawWithUnit: String {
-        String(format: "%.1f %@", rawWeight, unit)
-    }
-
     var formattedTenDayBest: String {
         String(format: "%.1f %@", tenDayBest, unit)
     }
@@ -63,6 +59,38 @@ struct WidgetSnapshot: Codable, Equatable {
         return isLosingGoal ? rate <= 0.02 : rate >= -0.02
     }
 
+    /// Compares all rendered widget fields (ignoring `updatedAt`) to avoid burning WidgetKit's daily reload budget.
+    func isContentEquivalent(to other: WidgetSnapshot) -> Bool {
+        func approx(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.005 }
+        func approxOpt(_ a: Double?, _ b: Double?) -> Bool {
+            switch (a, b) {
+            case (nil, nil): return true
+            case let (x?, y?): return abs(x - y) < 0.005
+            default: return false
+            }
+        }
+        let sameETA: Bool = {
+            switch (projectedGoalDate, other.projectedGoalDate) {
+            case (nil, nil): return true
+            case let (a?, b?): return abs(a.timeIntervalSince(b)) < 3600
+            default: return false
+            }
+        }()
+        return approx(smoothedWeight, other.smoothedWeight)
+            && approx(rawWeight, other.rawWeight)
+            && approx(tenDayBest, other.tenDayBest)
+            && approxOpt(weeklyRate, other.weeklyRate)
+            && unit == other.unit
+            && approxOpt(nextMilestoneWeight, other.nextMilestoneWeight)
+            && approx(milestoneProgress, other.milestoneProgress)
+            && approx(finalGoalWeight, other.finalGoalWeight)
+            && sameETA
+            && accentColorHex == other.accentColorHex
+            && milestoneIndex == other.milestoneIndex
+            && milestoneTotal == other.milestoneTotal
+            && profileName == other.profileName
+    }
+
     static let placeholder = WidgetSnapshot(
         smoothedWeight: 82.4,
         rawWeight: 82.1,
@@ -87,13 +115,16 @@ enum WidgetDataBridge {
     private static let snapshotKey = "trendscale_widget_snapshot_v1"
 
     static func save(_ snapshot: WidgetSnapshot) {
+        if let existing = load(), existing.isContentEquivalent(to: snapshot) {
+            return
+        }
+
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(snapshot) else { return }
 
         if let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) {
             sharedDefaults.set(data, forKey: snapshotKey)
-            sharedDefaults.synchronize()
         } else {
             // Fallback for local/unsigned debug environments without App Group provisioning
             UserDefaults.standard.set(data, forKey: snapshotKey)

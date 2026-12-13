@@ -29,27 +29,24 @@ struct LogbookView: View {
         return formatter
     }()
 
-    private var trendMap: [UUID: Double] {
-        summary.trendLookupByEntryId
-    }
-
     /// Default: 1 consolidated entry per calendar day (earliest morning weigh-in).
     /// Toggleable in the `•••` menu to display all same-day weigh-ins.
+    /// `entries` is already sorted descending by `ContentView`.
     private var visibleEntriesDescending: [WeightEntry] {
-        let sortedDesc = entries.sorted { $0.date > $1.date }
-        guard !showAllSameDayEntries else { return sortedDesc }
+        guard !showAllSameDayEntries else { return entries }
 
         let cal = Calendar.current
         var earliestByDay: [Date: WeightEntry] = [:]
-        for entry in sortedDesc {
+        earliestByDay.reserveCapacity(entries.count)
+        for entry in entries {
             let day = cal.startOfDay(for: entry.date)
-            // Because `sortedDesc` is descending, overwriting keeps the earliest weigh-in of that day.
+            // Because `entries` is descending, overwriting keeps the earliest weigh-in of that day.
             earliestByDay[day] = entry
         }
         return earliestByDay.values.sorted { $0.date > $1.date }
     }
 
-    private var groupedByMonth: [LogbookMonthGroup] {
+    private func buildGroupedByMonth(using trendMap: [UUID: Double]) -> [LogbookMonthGroup] {
         let items = visibleEntriesDescending
         let calendar = Calendar.current
 
@@ -82,11 +79,10 @@ struct LogbookView: View {
             }
     }
 
-    private var exportDocument: WeightCSVDocument {
-        CSVService.generateExportDocument(profile: profile, trendLookup: trendMap)
-    }
-
     var body: some View {
+        let trendMap = summary.trendLookupByEntryId
+        let groupedByMonth = buildGroupedByMonth(using: trendMap)
+
         NavigationStack {
             VStack(spacing: 0) {
                 if groupedByMonth.isEmpty {
@@ -172,9 +168,10 @@ struct LogbookView: View {
                         Divider()
 
                         if !groupedByMonth.isEmpty {
+                            let csvDoc = CSVService.generateExportDocument(profile: profile, trendLookup: trendMap)
                             ShareLink(
-                                item: exportDocument,
-                                preview: SharePreview(exportDocument.filename, image: Image(systemName: "doc.text"))
+                                item: csvDoc,
+                                preview: SharePreview(csvDoc.filename, image: Image(systemName: "doc.text"))
                             ) {
                                 Label("Export CSV", systemImage: "square.and.arrow.up")
                             }
@@ -257,11 +254,12 @@ struct LogbookView: View {
 
     private func deleteEntry(_ entry: WeightEntry) {
         let ownerProfile = profile
-        Task {
-            await HealthKitManager.shared.deleteEntryFromAppleHealth(entry, for: ownerProfile)
-        }
+        let healthId = entry.appleHealthId
         modelContext.delete(entry)
         try? modelContext.save()
+        Task {
+            await HealthKitManager.shared.deleteEntryFromAppleHealth(appleHealthId: healthId, for: ownerProfile)
+        }
         WidgetSnapshotSync.publish(for: profile)
     }
 }

@@ -65,6 +65,8 @@ struct EntryDetailSheet: View {
                             Text(unit.format(editedWeightKg, includeUnit: true, decimals: 1))
                                 .font(.title3.weight(.bold).monospacedDigit())
                                 .foregroundStyle(AmoledPalette.primaryText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -76,6 +78,8 @@ struct EntryDetailSheet: View {
                             Text(unit.format(trendWeightKgAtDate, includeUnit: true, decimals: 1))
                                 .font(.title3.weight(.bold).monospacedDigit())
                                 .foregroundStyle(accent)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
                         }
                         .frame(maxWidth: .infinity)
 
@@ -88,6 +92,8 @@ struct EntryDetailSheet: View {
                             Text(unit.formatDelta(liveVarianceDeltaKg, includeUnit: true, decimals: 1))
                                 .font(.subheadline.weight(.bold).monospacedDigit())
                                 .foregroundStyle(fav ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
                                 .background(
@@ -347,12 +353,12 @@ struct EntryDetailSheet: View {
 
     private func deleteEntry() {
         let owner = profile
-        let targetEntry = entry
-        Task {
-            await HealthKitManager.shared.deleteEntryFromAppleHealth(targetEntry, for: owner)
-        }
+        let healthId = entry.appleHealthId
         modelContext.delete(entry)
         try? modelContext.save()
+        Task {
+            await HealthKitManager.shared.deleteEntryFromAppleHealth(appleHealthId: healthId, for: owner)
+        }
         WidgetSnapshotSync.publish(for: profile)
         dismiss()
     }

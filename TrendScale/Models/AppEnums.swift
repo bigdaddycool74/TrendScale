@@ -72,13 +72,6 @@ enum BMIStandard: String, CaseIterable, Identifiable, Codable {
         case .nhs: return "NHS"
         }
     }
-
-    var fullTitle: String {
-        switch self {
-        case .who: return "WHO Standard"
-        case .nhs: return "NHS Standard"
-        }
-    }
 }
 
 // MARK: - Chart Timeframe

@@ -119,7 +119,7 @@ jobs:
           BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST" 2>/dev/null || true)
           SHORT_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST" 2>/dev/null || true)
           BUILD_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST" 2>/dev/null || true)
-          BUNDLE_ID="${BUNDLE_ID:-com.trendscale.app}"
+          BUNDLE_ID="${BUNDLE_ID:-com.bigdaddycool74.TrendScale}"
           SHORT_VER="${SHORT_VER:-${{ steps.version.outputs.version }}}"
           BUILD_VER="${BUILD_VER:-${{ steps.version.outputs.build }}}"
           IPA_SIZE=$(stat -f%z "$IPA_PATH")
@@ -193,7 +193,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: appleboy/scp-action@v1
         with:
-          host: ${{ secrets.VPS_HOST || secrets.VPS_HOS }}
+          host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}

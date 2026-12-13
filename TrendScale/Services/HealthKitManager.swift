@@ -25,6 +25,7 @@ final class HealthKitManager {
     @ObservationIgnored private var observedProfileId: UUID? = nil
     @ObservationIgnored private var observedProfile: UserProfile? = nil
     @ObservationIgnored private var observedContext: ModelContext? = nil
+    @ObservationIgnored private var isFetchingAnchoredUpdates: Bool = false
 
     private static let connectedKey = "trendscale_hk_connected"
     private static let linkedProfileKey = "trendscale_hk_linked_profile_id"
@@ -244,7 +245,7 @@ final class HealthKitManager {
             await deleteOwnedSample(uuid: oldUUID, type: bodyMassType, store: store)
         }
 
-        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.7"
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let device = HKDevice(
             name: "TrendScale",
             manufacturer: "TrendScale",
@@ -283,10 +284,15 @@ final class HealthKitManager {
 
     /// Best-effort deletion of a HealthKit sample owned by TrendScale ONLY if `profile` is the linked profile.
     func deleteEntryFromAppleHealth(_ entry: WeightEntry, for profile: UserProfile) async {
+        await deleteEntryFromAppleHealth(appleHealthId: entry.appleHealthId, for: profile)
+    }
+
+    /// Safe deletion using a pre-captured `appleHealthId` so callers can delete the SwiftData model immediately.
+    func deleteEntryFromAppleHealth(appleHealthId: String?, for profile: UserProfile) async {
         guard HKHealthStore.isHealthDataAvailable(),
               isLinked(to: profile),
               let store = healthStore,
-              let idString = entry.appleHealthId,
+              let idString = appleHealthId,
               let uuid = UUID(uuidString: idString) else {
             return
         }
@@ -373,11 +379,14 @@ final class HealthKitManager {
     }
 
     func fetchAnchoredUpdates(for profile: UserProfile, context: ModelContext) async {
-        guard HKHealthStore.isHealthDataAvailable(),
+        guard !isFetchingAnchoredUpdates,
+              HKHealthStore.isHealthDataAvailable(),
               isLinked(to: profile),
               let store = healthStore else {
             return
         }
+        isFetchingAnchoredUpdates = true
+        defer { isFetchingAnchoredUpdates = false }
 
         let bodyMassType = HKQuantityType(.bodyMass)
         let savedAnchor = loadAnchor()
@@ -421,14 +430,29 @@ final class HealthKitManager {
         let existing = allPersisted.filter { $0.profile?.id == profile.id }
 
         var existingHealthIds = Set(existing.compactMap(\.appleHealthId).filter { !$0.isEmpty })
-        var existingRecords: [(entry: WeightEntry, ts: TimeInterval, kg: Double)] = existing.map {
-            ($0, $0.date.timeIntervalSince1970, $0.weightKg)
-        }
+        // Sort existing records by timestamp once so ±60s / ±10s lookups run in O(log N) via binary search
+        var sortedRecords: [(entry: WeightEntry, ts: TimeInterval, kg: Double)] = existing
+            .map { ($0, $0.date.timeIntervalSince1970, $0.weightKg) }
+            .sorted { $0.ts < $1.ts }
         var profileEntries = profile.entries ?? []
         var profileEntryIds = Set(profileEntries.map(\.id))
 
         var addedCount = 0
         var skippedCount = 0
+
+        func lowerBound(for targetTs: TimeInterval) -> Int {
+            var low = 0
+            var high = sortedRecords.count
+            while low < high {
+                let mid = (low + high) / 2
+                if sortedRecords[mid].ts < targetTs {
+                    low = mid + 1
+                } else {
+                    high = mid
+                }
+            }
+            return low
+        }
 
         for sample in samples {
             let uuidString = sample.uuid.uuidString
@@ -440,19 +464,30 @@ final class HealthKitManager {
                 continue
             }
 
-            let sampleTs = sample.startDate.timeIntervalSince(Date(timeIntervalSince1970: 0))
-            if let matchIdx = existingRecords.firstIndex(where: {
-                abs($0.ts - sampleTs) <= 60.0 && abs($0.kg - weightKg) <= 0.15
-            }) {
-                if existingRecords[matchIdx].entry.appleHealthId == nil {
-                    existingRecords[matchIdx].entry.appleHealthId = uuidString
+            let sampleTs = sample.startDate.timeIntervalSince1970
+            let startIdx = lowerBound(for: sampleTs - 60.0)
+            var matchedWithin60s = false
+            var matchedWithin10s = false
+
+            var idx = startIdx
+            while idx < sortedRecords.count && sortedRecords[idx].ts <= sampleTs + 60.0 {
+                let rec = sortedRecords[idx]
+                let dt = abs(rec.ts - sampleTs)
+                if abs(rec.kg - weightKg) <= 0.15 {
+                    if rec.entry.appleHealthId == nil {
+                        rec.entry.appleHealthId = uuidString
+                    }
+                    existingHealthIds.insert(uuidString)
+                    matchedWithin60s = true
+                    break
                 }
-                existingHealthIds.insert(uuidString)
-                skippedCount += 1
-                continue
+                if dt <= 10.0 {
+                    matchedWithin10s = true
+                }
+                idx += 1
             }
 
-            if existingRecords.contains(where: { abs($0.ts - sampleTs) <= 10.0 }) {
+            if matchedWithin60s || matchedWithin10s {
                 skippedCount += 1
                 continue
             }
@@ -474,7 +509,8 @@ final class HealthKitManager {
             }
 
             existingHealthIds.insert(uuidString)
-            existingRecords.append((newEntry, sampleTs, weightKg))
+            let insertAt = lowerBound(for: sampleTs)
+            sortedRecords.insert((newEntry, sampleTs, weightKg), at: insertAt)
             addedCount += 1
         }
 

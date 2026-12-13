@@ -86,7 +86,7 @@ struct ContentView: View {
 
                     LogbookView(
                         profile: profile,
-                        entries: entriesForActive.sorted { $0.date > $1.date },
+                        entries: Array(entriesForActive.reversed()),
                         summary: summary,
                         onLogWeightTap: { showingLogWeightSheet = true }
                     )

@@ -133,6 +133,8 @@ struct MonthlyHeroHeaderCard: View {
                     Text(pill.text)
                         .font(.caption2.weight(.bold).monospacedDigit())
                         .foregroundStyle(pill.isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(

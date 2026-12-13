@@ -128,13 +128,13 @@ struct LogWeightSheet: View {
 
                         if let existing = editingEntry {
                             Button(role: .destructive) {
-                                let toDelete = existing
+                                let healthId = existing.appleHealthId
                                 let ownerProfile = profile
-                                Task {
-                                    await HealthKitManager.shared.deleteEntryFromAppleHealth(toDelete, for: ownerProfile)
-                                }
                                 modelContext.delete(existing)
                                 try? modelContext.save()
+                                Task {
+                                    await HealthKitManager.shared.deleteEntryFromAppleHealth(appleHealthId: healthId, for: ownerProfile)
+                                }
                                 WidgetSnapshotSync.publish(for: profile)
                                 dismiss()
                             } label: {

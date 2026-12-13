@@ -83,7 +83,7 @@ struct PredictionsCard: View {
                         .font(.caption.weight(.medium).monospacedDigit())
                         .foregroundStyle(AmoledPalette.primaryText)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .minimumScaleFactor(0.68)
 
                     Spacer(minLength: 0)
                 }
@@ -319,6 +319,8 @@ struct PredictionsCard: View {
                             customSimWeeklyRateKg = nil
                         }
                         .font(.system(size: 10, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(isCurrentSelected ? .black : AmoledPalette.secondaryText)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
@@ -330,6 +332,8 @@ struct PredictionsCard: View {
                                 customSimWeeklyRateKg = preset.rateKg
                             }
                             .font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                             .foregroundStyle(isSelected ? .black : AmoledPalette.secondaryText)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 5)

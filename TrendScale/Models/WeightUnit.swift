@@ -17,14 +17,6 @@ enum WeightUnit: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var displayName: String {
-        switch self {
-        case .kg: return "Kilograms (kg)"
-        case .lbs: return "Pounds (lbs)"
-        case .st: return "Stones & Pounds (st)"
-        }
-    }
-
     static let lbsPerKg: Double = 2.20462262185
     static let lbsPerStone: Double = 14.0
 
@@ -129,14 +121,6 @@ enum WeightUnit: String, CaseIterable, Identifiable, Codable {
         case .kg: return kg
         case .lbs: return kg * Self.lbsPerKg
         case .st: return (kg * Self.lbsPerKg) / Self.lbsPerStone
-        }
-    }
-
-    var chartAxisLabel: String {
-        switch self {
-        case .kg: return "kg"
-        case .lbs: return "lbs"
-        case .st: return "st"
         }
     }
 }

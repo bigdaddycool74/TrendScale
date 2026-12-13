@@ -33,6 +33,15 @@ enum CSVService {
 
     // MARK: Export
 
+    static func exportFilename(for profile: UserProfile) -> String {
+        let safeProfileName = profile.name
+            .replacingOccurrences(of: " ", with: "_")
+            .filter { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        return "TrendScale_\(safeProfileName.isEmpty ? "Export" : safeProfileName)_\(df.string(from: Date())).csv"
+    }
+
     static func generateExportDocument(
         profile: UserProfile,
         trendLookup: [UUID: Double]
@@ -43,8 +52,10 @@ enum CSVService {
         var lines: [String] = [
             "date,weight_kg,trend_kg,weight_lbs,note,apple_health_id,source"
         ]
+        let sorted = profile.sortedEntriesAscending
+        lines.reserveCapacity(sorted.count + 1)
 
-        for entry in profile.sortedEntriesAscending {
+        for entry in sorted {
             let dateStr = iso.string(from: entry.date)
             let wKg = String(format: "%.3f", entry.weightKg)
             let tKg = String(format: "%.3f", trendLookup[entry.id] ?? entry.weightKg)
@@ -55,14 +66,7 @@ enum CSVService {
             lines.append("\(dateStr),\(wKg),\(tKg),\(wLbs),\(escapedNote),\(ahId),\(src)")
         }
 
-        let safeProfileName = profile.name
-            .replacingOccurrences(of: " ", with: "_")
-            .filter { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }
-        let df = DateFormatter()
-        df.dateFormat = "yyyy-MM-dd"
-        let filename = "TrendScale_\(safeProfileName.isEmpty ? "Export" : safeProfileName)_\(df.string(from: Date())).csv"
-
-        return WeightCSVDocument(filename: filename, csvString: lines.joined(separator: "\n"))
+        return WeightCSVDocument(filename: exportFilename(for: profile), csvString: lines.joined(separator: "\n"))
     }
 
     private static func escapeCSVField(_ field: String) -> String {
@@ -199,13 +203,27 @@ enum CSVService {
         return (formatName, rows, invalidCount)
     }
 
-    /// Deduplicates parsed rows against existing entries using Apple Health ID or ±60s timestamp matching.
+    /// Deduplicates parsed rows against existing entries using Apple Health ID or ±60s timestamp matching in O(N log N).
     static func deduplicate(
         rows: [CSVImportRow],
         existingEntries: [WeightEntry]
     ) -> (uniqueRows: [CSVImportRow], skippedDuplicates: Int) {
         var existingHealthIds = Set(existingEntries.compactMap(\.appleHealthId).filter { !$0.isEmpty })
-        var existingTimestamps = existingEntries.map { $0.date.timeIntervalSince1970 }
+        var sortedTimestamps = existingEntries.map { $0.date.timeIntervalSince1970 }.sorted()
+
+        func lowerBound(for target: TimeInterval) -> Int {
+            var low = 0
+            var high = sortedTimestamps.count
+            while low < high {
+                let mid = (low + high) / 2
+                if sortedTimestamps[mid] < target {
+                    low = mid + 1
+                } else {
+                    high = mid
+                }
+            }
+            return low
+        }
 
         var unique: [CSVImportRow] = []
         var skipped = 0
@@ -217,14 +235,16 @@ enum CSVService {
             }
 
             let ts = row.date.timeIntervalSince1970
-            let hasTimestampCollision = existingTimestamps.contains(where: { abs($0 - ts) <= 60.0 })
+            let idx = lowerBound(for: ts - 60.0)
+            let hasTimestampCollision = idx < sortedTimestamps.count && sortedTimestamps[idx] <= ts + 60.0
             if hasTimestampCollision {
                 skipped += 1
                 continue
             }
 
             unique.append(row)
-            existingTimestamps.append(ts)
+            let insertAt = lowerBound(for: ts)
+            sortedTimestamps.insert(ts, at: insertAt)
             if let hid = row.appleHealthId {
                 existingHealthIds.insert(hid)
             }

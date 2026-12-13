@@ -689,7 +689,7 @@ struct SyncDataSectionBody: View {
                             .font(.caption.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(AmoledPalette.subtleFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .foregroundStyle(AmoledPalette.secondaryText)
                     }
                     .buttonStyle(.plain)

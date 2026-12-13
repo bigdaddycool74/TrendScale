@@ -172,7 +172,7 @@ struct AchievementsView: View {
 
                         Image(systemName: badge.icon)
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Color(hex: 0x4B5563))
+                            .foregroundStyle(AmoledPalette.mutedText)
                     }
                 }
 
@@ -185,7 +185,7 @@ struct AchievementsView: View {
                 } else {
                     Image(systemName: "lock.fill")
                         .font(.caption2)
-                        .foregroundStyle(Color(hex: 0x4B5563))
+                        .foregroundStyle(AmoledPalette.mutedText)
                 }
             }
 

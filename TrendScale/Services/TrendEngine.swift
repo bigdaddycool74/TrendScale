@@ -89,12 +89,7 @@ struct PredictionSummary {
     let rate30dKg: Double?
     let isMovingTowardGoal: Bool
     let nextMilestoneETA: Date?
-    let nextMilestoneETARange: ClosedRange<Date>?
     let finalGoalETA: Date?
-    let finalGoalETARange: ClosedRange<Date>?
-    let commitmentRequiredWeeklyRateKg: Double?
-    let commitmentWeeksRemaining: Double?
-    let commitmentDeltaVsCurrentKg: Double?
 }
 
 struct MonthlyMetrics: Identifiable {
@@ -128,8 +123,6 @@ struct TrendSummary {
     let netChangeKg: Double?
     let rawNetChangeKg: Double?
     let weeklyRate7dKg: Double?
-    let isWeeklyRate7dTrueWoW: Bool
-    let weeklyRate14dKg: Double?
     let weeklyRate30dKg: Double?
     let weeklyRate90dKg: Double?
     let weeklyRateAllTimeKg: Double?
@@ -202,8 +195,6 @@ enum TrendEngine {
                 netChangeKg: nil,
                 rawNetChangeKg: nil,
                 weeklyRate7dKg: nil,
-                isWeeklyRate7dTrueWoW: false,
-                weeklyRate14dKg: nil,
                 weeklyRate30dKg: nil,
                 weeklyRate90dKg: nil,
                 weeklyRateAllTimeKg: nil,
@@ -238,9 +229,8 @@ enum TrendEngine {
             ? recent10d.map(\.rawWeightKg).min()
             : recent10d.map(\.rawWeightKg).max()
 
-        // Multi-window rates (7d, 14d, 30d, 90d, All Time) & total changes
-        let (rate7d, isTrueWoW) = computeWeeklyRate7d(points: workingPoints)
-        let rate14d = computeWeeklyRate(days: 14, minFallbackDays: 3.0, points: workingPoints)
+        // Multi-window rates (7d, 30d, 90d, All Time) & total changes
+        let (rate7d, _) = computeWeeklyRate7d(points: workingPoints)
         let rate30d = computeWeeklyRate30d(points: workingPoints)
         let rate90d = computeWeeklyRate(days: 90, minFallbackDays: 21.0, points: workingPoints)
         let rateAllTime: Double? = {
@@ -288,8 +278,6 @@ enum TrendEngine {
             weeklyRateKg: effectiveRate,
             rate7dKg: rate7d,
             rate30dKg: rate30d,
-            isLosingGoal: isLosingGoal,
-            commitmentTargetDate: profile.commitmentTargetDate,
             referenceDate: latest.date
         )
 
@@ -320,8 +308,6 @@ enum TrendEngine {
             netChangeKg: netChangeKg,
             rawNetChangeKg: rawNetChangeKg,
             weeklyRate7dKg: rate7d,
-            isWeeklyRate7dTrueWoW: isTrueWoW,
-            weeklyRate14dKg: rate14d,
             weeklyRate30dKg: rate30d,
             weeklyRate90dKg: rate90d,
             weeklyRateAllTimeKg: rateAllTime,
@@ -831,8 +817,6 @@ enum TrendEngine {
         weeklyRateKg: Double?,
         rate7dKg: Double?,
         rate30dKg: Double?,
-        isLosingGoal: Bool,
-        commitmentTargetDate: Date?,
         referenceDate: Date
     ) -> PredictionSummary {
         let rate = weeklyRateKg ?? 0.0
@@ -848,37 +832,8 @@ enum TrendEngine {
             return referenceDate.addingTimeInterval(days * 86400)
         }
 
-        func etaRange(to targetKg: Double) -> ClosedRange<Date>? {
-            let candidates = [rate7dKg, rate30dKg].compactMap { r -> Date? in
-                guard let r else { return nil }
-                return etaDate(to: targetKg, atWeeklyRate: r)
-            }
-            guard candidates.count == 2 else { return nil }
-            let earlier = min(candidates[0], candidates[1])
-            let later = max(candidates[0], candidates[1])
-            guard later.timeIntervalSince(earlier) >= 86400 else { return nil }
-            return earlier...later
-        }
-
         let nextMilestoneETA: Date? = nextMilestoneKg.flatMap { etaDate(to: $0, atWeeklyRate: rate) }
-        let nextMilestoneETARange: ClosedRange<Date>? = nextMilestoneKg.flatMap { etaRange(to: $0) }
         let finalGoalETA: Date? = etaDate(to: goalKg, atWeeklyRate: rate)
-        let finalGoalETARange: ClosedRange<Date>? = etaRange(to: goalKg)
-
-        var requiredWeeklyRate: Double? = nil
-        var weeksRemaining: Double? = nil
-        var deltaVsCurrent: Double? = nil
-
-        if let targetDate = commitmentTargetDate {
-            let days = targetDate.timeIntervalSince(Date()) / 86400.0
-            if days >= 1.0 {
-                let weeks = days / 7.0
-                let req = remainingToGoal / weeks
-                requiredWeeklyRate = req
-                weeksRemaining = weeks
-                deltaVsCurrent = req - rate
-            }
-        }
 
         return PredictionSummary(
             effectiveWeeklyRateKg: rate,
@@ -886,12 +841,7 @@ enum TrendEngine {
             rate30dKg: rate30dKg,
             isMovingTowardGoal: isMovingTowardGoal,
             nextMilestoneETA: nextMilestoneETA,
-            nextMilestoneETARange: nextMilestoneETARange,
-            finalGoalETA: finalGoalETA,
-            finalGoalETARange: finalGoalETARange,
-            commitmentRequiredWeeklyRateKg: requiredWeeklyRate,
-            commitmentWeeksRemaining: weeksRemaining,
-            commitmentDeltaVsCurrentKg: deltaVsCurrent
+            finalGoalETA: finalGoalETA
         )
     }
 

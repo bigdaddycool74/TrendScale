@@ -65,54 +65,63 @@ struct ChartsView: View {
         return subset.count >= 2 ? subset : source
     }
 
-    private var varianceSegments: [VarianceSegmentPoint] {
-        guard showVarianceBand else { return [] }
-        return TrendEngine.buildVarianceSegments(points: filteredPoints, isLosingGoal: summary.isLosingGoal)
+    private func nearestPoint(to target: Date?, in points: [TrendPoint]) -> TrendPoint? {
+        guard let target, !points.isEmpty else { return nil }
+        if target <= points[0].date { return points[0] }
+        if target >= points[points.count - 1].date { return points[points.count - 1] }
+
+        var low = 0
+        var high = points.count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            if points[mid].date < target {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        if low == 0 { return points[0] }
+        let prev = points[low - 1]
+        let curr = points[low]
+        return abs(prev.date.timeIntervalSince(target)) <= abs(curr.date.timeIntervalSince(target)) ? prev : curr
     }
 
-    private var selectedPoint: TrendPoint? {
-        guard let target = rawSelectedDate, !filteredPoints.isEmpty else { return nil }
-        return filteredPoints.min(by: {
-            abs($0.date.timeIntervalSince(target)) < abs($1.date.timeIntervalSince(target))
-        })
-    }
+    private func computeYDomain(points: [TrendPoint], varianceSegments: [VarianceSegmentPoint]) -> ClosedRange<Double> {
+        var minVal = Double.infinity
+        var maxVal = -Double.infinity
 
-    private var yDomain: ClosedRange<Double> {
-        var values: [Double] = []
-        values.reserveCapacity(filteredPoints.count * 3 + 2)
-        for pt in filteredPoints {
-            values.append(unit.chartValue(fromKg: pt.rawWeightKg))
-            values.append(unit.chartValue(fromKg: pt.trendWeightKg))
+        for pt in points {
+            let raw = unit.chartValue(fromKg: pt.rawWeightKg)
+            let trend = unit.chartValue(fromKg: pt.trendWeightKg)
+            if raw < minVal { minVal = raw }
+            if raw > maxVal { maxVal = raw }
+            if trend < minVal { minVal = trend }
+            if trend > maxVal { maxVal = trend }
         }
         if showVarianceBand {
             for seg in varianceSegments {
-                values.append(unit.chartValue(fromKg: seg.baselineKg))
+                let base = unit.chartValue(fromKg: seg.baselineKg)
+                if base < minVal { minVal = base }
+                if base > maxVal { maxVal = base }
             }
         }
-        if showReferenceLines {
+        if showReferenceLines, minVal.isFinite, maxVal.isFinite {
+            let baseSpan = max(2.0, maxVal - minVal)
             if let nextM = summary.nextMilestone {
                 let mVal = unit.chartValue(fromKg: nextM.targetWeightKg)
-                if let minV = values.min(), let maxV = values.max() {
-                    let span = max(2.0, maxV - minV)
-                    if abs(mVal - minV) <= span * 1.8 && abs(mVal - maxV) <= span * 1.8 {
-                        values.append(mVal)
-                    }
-                } else {
-                    values.append(mVal)
+                if abs(mVal - minVal) <= baseSpan * 1.8 && abs(mVal - maxVal) <= baseSpan * 1.8 {
+                    if mVal < minVal { minVal = mVal }
+                    if mVal > maxVal { maxVal = mVal }
                 }
             }
             let goalVal = unit.chartValue(fromKg: profile.goalWeightKg)
-            if let minV = values.min(), let maxV = values.max() {
-                let span = max(2.0, maxV - minV)
-                if abs(goalVal - minV) <= span * 1.6 {
-                    values.append(goalVal)
-                }
-            } else {
-                values.append(goalVal)
+            if abs(goalVal - minVal) <= baseSpan * 1.6 {
+                if goalVal < minVal { minVal = goalVal }
+                if goalVal > maxVal { maxVal = goalVal }
             }
         }
 
-        guard let minVal = values.min(), let maxVal = values.max() else {
+        guard minVal.isFinite, maxVal.isFinite else {
             return 60...100
         }
         let padding = max(0.8, (maxVal - minVal) * 0.14)
@@ -122,6 +131,13 @@ struct ChartsView: View {
     // MARK: - Body
 
     var body: some View {
+        let points = filteredPoints
+        let segments = showVarianceBand
+            ? TrendEngine.buildVarianceSegments(points: points, isLosingGoal: summary.isLosingGoal)
+            : []
+        let activeSelectedPoint = nearestPoint(to: rawSelectedDate, in: points)
+        let domain = computeYDomain(points: points, varianceSegments: segments)
+
         NavigationStack {
             ZStack {
                 AmoledPalette.background.ignoresSafeArea()
@@ -153,7 +169,7 @@ struct ChartsView: View {
                             }
                         }
 
-                        if filteredPoints.isEmpty {
+                        if points.isEmpty {
                             EmptyChartCard(accent: accent)
                         } else {
                             if timeframe == .monthly, let currentMonth = activeMonthMetrics {
@@ -167,8 +183,8 @@ struct ChartsView: View {
                             }
 
                             ChartInspectorBanner(
-                                selectedPoint: selectedPoint,
-                                filteredPoints: filteredPoints,
+                                selectedPoint: activeSelectedPoint,
+                                filteredPoints: points,
                                 contextLabel: timeframe == .monthly ? (activeMonthMetrics?.shortLabel.uppercased() ?? "MONTH") : timeframe.rawValue.uppercased(),
                                 unit: unit,
                                 isLosingGoal: summary.isLosingGoal,
@@ -176,11 +192,11 @@ struct ChartsView: View {
                             )
 
                             WeightTrendChartCard(
-                                filteredPoints: filteredPoints,
-                                varianceSegments: varianceSegments,
-                                selectedPoint: selectedPoint,
+                                filteredPoints: points,
+                                varianceSegments: segments,
+                                selectedPoint: activeSelectedPoint,
                                 rawSelectedDate: $rawSelectedDate,
-                                yDomain: yDomain,
+                                yDomain: domain,
                                 showReferenceLines: showReferenceLines,
                                 nextMilestone: summary.nextMilestone,
                                 goalWeightKg: profile.goalWeightKg,
@@ -214,7 +230,7 @@ struct ChartsView: View {
                             } else {
                                 PeriodStatsCard(
                                     timeframe: timeframe,
-                                    filteredPoints: filteredPoints,
+                                    filteredPoints: points,
                                     isLosingGoal: summary.isLosingGoal,
                                     unit: unit,
                                     accent: accent

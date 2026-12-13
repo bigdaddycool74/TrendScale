@@ -71,7 +71,7 @@ struct EditProfileSheet: View {
                                 .foregroundStyle(accent)
                         }
 
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 9), spacing: 10) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 9), spacing: 8) {
                             ForEach(AccentTheme.allCases) { theme in
                                 let isSelected = selectedTheme == theme
                                 Button {
@@ -82,10 +82,10 @@ struct EditProfileSheet: View {
                                     ZStack {
                                         Circle()
                                             .strokeBorder(isSelected ? AmoledPalette.primaryText : Color.clear, lineWidth: 2)
-                                            .frame(width: 32, height: 32)
+                                            .frame(width: 28, height: 28)
                                         Circle()
                                             .fill(theme.primaryColor)
-                                            .frame(width: 24, height: 24)
+                                            .frame(width: 21, height: 21)
                                     }
                                 }
                                 .buttonStyle(.plain)
