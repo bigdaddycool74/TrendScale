@@ -174,28 +174,24 @@ struct MonthlyHeroHeaderCard: View {
         .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 
+    private func formatRateDelta(_ kgPerWeek: Double) -> String {
+        let converted = unit == .kg ? abs(kgPerWeek) : abs(kgPerWeek) * WeightUnit.lbsPerKg
+        let sym = unit == .kg ? "kg/wk" : "lb/wk"
+        return String(format: "%.2f %@", converted, sym)
+    }
+
     private var comparisonPillInfo: (text: String, isFavorable: Bool)? {
         guard let prior = priorMonth else { return nil }
-        if isLosingGoal {
-            let curLoss = -month.netChangeKg
-            let prevLoss = -prior.netChangeKg
-            let diff = curLoss - prevLoss
-            if abs(diff) < 0.05 {
-                return ("vs \(prior.shortLabel): Same pace", true)
-            } else if diff > 0 {
-                return ("vs \(prior.shortLabel): -\(unit.format(diff, includeUnit: true, decimals: 1)) more lost", true)
-            } else {
-                return ("vs \(prior.shortLabel): \(unit.format(abs(diff), includeUnit: true, decimals: 1)) less lost", false)
-            }
+        let rateDiff = isLosingGoal
+            ? ((-month.weeklyRateKg) - (-prior.weeklyRateKg))
+            : (month.weeklyRateKg - prior.weeklyRateKg)
+
+        if abs(rateDiff) < 0.03 {
+            return ("vs \(prior.shortLabel): Same pace", true)
+        } else if rateDiff > 0 {
+            return ("vs \(prior.shortLabel): \(formatRateDelta(rateDiff)) faster", true)
         } else {
-            let diff = month.netChangeKg - prior.netChangeKg
-            if abs(diff) < 0.05 {
-                return ("vs \(prior.shortLabel): Same pace", true)
-            } else if diff > 0 {
-                return ("vs \(prior.shortLabel): +\(unit.format(diff, includeUnit: true, decimals: 1)) more gained", true)
-            } else {
-                return ("vs \(prior.shortLabel): \(unit.format(abs(diff), includeUnit: true, decimals: 1)) less gained", false)
-            }
+            return ("vs \(prior.shortLabel): \(formatRateDelta(rateDiff)) slower", false)
         }
     }
 }
@@ -295,29 +291,28 @@ struct MonthlyPerformanceCard: View {
         .amoledCard()
     }
 
+    private func formatRateDelta(_ kgPerWeek: Double) -> String {
+        let converted = unit == .kg ? abs(kgPerWeek) : abs(kgPerWeek) * WeightUnit.lbsPerKg
+        let sym = unit == .kg ? "kg/wk" : "lb/wk"
+        return String(format: "%.2f %@", converted, sym)
+    }
+
     private var momBannerText: String {
-        let netStr = unit.formatDelta(month.netChangeKg, includeUnit: true, decimals: 1)
+        let curRateStr = unit.formatRatePerWeek(month.weeklyRateKg)
         guard let prior = priorMonth else {
-            return "First recorded month • Net change: \(netStr)"
+            return "First recorded month • Pace: \(curRateStr)"
         }
-        if isLosingGoal {
-            let diff = (-month.netChangeKg) - (-prior.netChangeKg)
-            if abs(diff) < 0.05 {
-                return "vs \(prior.fullTitle): \(netStr) (matching prior month pace)"
-            } else if diff > 0 {
-                return "vs \(prior.fullTitle): \(netStr) (+\(unit.format(diff, includeUnit: true, decimals: 1)) more lost)"
-            } else {
-                return "vs \(prior.fullTitle): \(netStr) (\(unit.format(abs(diff), includeUnit: true, decimals: 1)) less lost)"
-            }
+        let priorRateStr = unit.formatRatePerWeek(prior.weeklyRateKg)
+        let rateDiff = isLosingGoal
+            ? ((-month.weeklyRateKg) - (-prior.weeklyRateKg))
+            : (month.weeklyRateKg - prior.weeklyRateKg)
+
+        if abs(rateDiff) < 0.03 {
+            return "Pace: \(curRateStr) vs \(prior.shortLabel) (\(priorRateStr)) • Matching pace"
+        } else if rateDiff > 0 {
+            return "Pace: \(curRateStr) vs \(prior.shortLabel) (\(priorRateStr)) • \(formatRateDelta(rateDiff)) faster"
         } else {
-            let diff = month.netChangeKg - prior.netChangeKg
-            if abs(diff) < 0.05 {
-                return "vs \(prior.fullTitle): \(netStr) (matching prior month pace)"
-            } else if diff > 0 {
-                return "vs \(prior.fullTitle): \(netStr) (+\(unit.format(diff, includeUnit: true, decimals: 1)) more gained)"
-            } else {
-                return "vs \(prior.fullTitle): \(netStr) (\(unit.format(abs(diff), includeUnit: true, decimals: 1)) less gained)"
-            }
+            return "Pace: \(curRateStr) vs \(prior.shortLabel) (\(priorRateStr)) • \(formatRateDelta(rateDiff)) slower"
         }
     }
 
@@ -345,7 +340,7 @@ struct MonthlyPerformanceCard: View {
     }
 }
 
-// MARK: - Monthly Weight Loss Comparison Bar Chart
+// MARK: - Monthly Weight Change Comparison Bar Chart
 
 struct MonthlyComparisonBarChartCard: View {
     let bars: [MonthlyMetrics]
@@ -356,36 +351,45 @@ struct MonthlyComparisonBarChartCard: View {
     let accent: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let unitSym = unit == .kg ? "kg" : "lbs"
+
+        VStack(alignment: .leading, spacing: 14) {
             SectionCardHeader(
                 title: isLosingGoal ? "Monthly Weight Loss Comparison" : "Monthly Weight Change Comparison",
                 icon: "chart.bar.fill",
                 accent: accent,
                 trailingBadge: "Tap a bar"
             )
+            .padding(.top, 2)
 
-            Chart(bars) { m in
-                // Positive bar height represents favorable progress (weight lost for losing goals)
-                let rawDisplayChange = isLosingGoal ? -m.netChangeKg : m.netChangeKg
-                let barVal = unit == .kg ? rawDisplayChange : rawDisplayChange * WeightUnit.lbsPerKg
-                let isSelected = m.id == selectedMonthId
-                let isFavorable = rawDisplayChange >= 0
+            Chart {
+                RuleMark(y: .value("Zero", 0))
+                    .foregroundStyle(AmoledPalette.hairline)
+                    .lineStyle(StrokeStyle(lineWidth: 1))
 
-                BarMark(
-                    x: .value("Month", m.barAxisLabel),
-                    y: .value("Change", barVal)
-                )
-                .foregroundStyle(
-                    isSelected
-                        ? accent
-                        : (isFavorable ? AmoledPalette.positiveGreen.opacity(0.45) : AmoledPalette.negativeRed.opacity(0.55))
-                )
-                .cornerRadius(7)
-                .annotation(position: barVal >= 0 ? .top : .bottom, alignment: .center) {
-                    Text(String(format: "%.1f", abs(barVal)))
-                        .font(.system(size: 10, weight: isSelected ? .bold : .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(isSelected ? AmoledPalette.primaryText : AmoledPalette.secondaryText)
+                ForEach(bars) { m in
+                    // Signed net monthly trend change: negative = lost, positive = gained
+                    let barVal = unit == .kg ? m.netChangeKg : m.netChangeKg * WeightUnit.lbsPerKg
+                    let isSelected = m.id == selectedMonthId
+                    let isFavorable = isLosingGoal ? (m.netChangeKg <= 0) : (m.netChangeKg >= 0)
+                    let signPrefix = barVal > 0.05 ? "+" : ""
+
+                    BarMark(
+                        x: .value("Month", m.barAxisLabel),
+                        y: .value("Change", barVal)
+                    )
+                    .foregroundStyle(
+                        isSelected
+                            ? accent
+                            : (isFavorable ? AmoledPalette.positiveGreen.opacity(0.55) : AmoledPalette.negativeRed.opacity(0.60))
+                    )
+                    .cornerRadius(6)
+                    .annotation(position: barVal >= 0 ? .top : .bottom, alignment: .center) {
+                        Text(String(format: "%@%.1f", signPrefix, barVal))
+                            .font(.system(size: 10, weight: isSelected ? .bold : .medium, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(isSelected ? AmoledPalette.primaryText : AmoledPalette.secondaryText)
+                    }
                 }
             }
             .chartXSelection(value: $selectedBarKey)
@@ -405,15 +409,17 @@ struct MonthlyComparisonBarChartCard: View {
                         .foregroundStyle(AmoledPalette.secondaryText)
                 }
             }
-            .frame(height: 185)
+            .frame(height: 190)
 
             Text(isLosingGoal
-                 ? "Bars above zero show net weight lost (\(unit == .kg ? "kg" : "lbs")). Tap any month bar to inspect it."
-                 : "Net monthly trend shift (\(unit == .kg ? "kg" : "lbs")). Tap any month bar to inspect it.")
+                 ? "Signed monthly net trend change (\(unitSym)). Green bars below zero show weight lost; red bars above zero show weight gained. Tap any bar to inspect."
+                 : "Signed monthly net trend change (\(unitSym)). Green bars above zero show weight gained; red bars below zero show weight lost. Tap any bar to inspect.")
                 .font(.caption2)
                 .foregroundStyle(AmoledPalette.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .amoledCard()
+        .padding(.top, 4)
     }
 }
 

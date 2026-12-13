@@ -9,6 +9,7 @@ struct ChartTimeframeBar: View {
         HStack(spacing: 4) {
             ForEach(ChartTimeframe.allCases) { tf in
                 let isSelected = timeframe == tf
+                let isMonthly = tf == .monthly
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         timeframe = tf
@@ -19,10 +20,10 @@ struct ChartTimeframeBar: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(isSelected ? .black : AmoledPalette.secondaryText)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .padding(.horizontal, tf == .monthly ? 9 : 6)
+                        .fixedSize(horizontal: isMonthly, vertical: false)
+                        .padding(.horizontal, isMonthly ? 10 : 4)
                         .padding(.vertical, 8)
-                        .frame(maxWidth: tf == .monthly ? nil : .infinity)
+                        .frame(maxWidth: isMonthly ? nil : .infinity)
                         .background(
                             Capsule()
                                 .fill(isSelected ? accent : AmoledPalette.cardSurface)
@@ -33,6 +34,7 @@ struct ChartTimeframeBar: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .layoutPriority(isMonthly ? 1 : 0)
             }
         }
         .padding(.vertical, 1)
