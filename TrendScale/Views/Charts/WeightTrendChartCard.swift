@@ -3,33 +3,31 @@ import Charts
 
 struct ChartInspectorBanner: View {
     let selectedPoint: TrendPoint?
-    let fallbackPoint: TrendPoint?
+    let filteredPoints: [TrendPoint]
     let contextLabel: String
     let unit: WeightUnit
     let isLosingGoal: Bool
     let accent: Color
 
     var body: some View {
-        let pt = selectedPoint ?? fallbackPoint
         let isScrubbing = selectedPoint != nil
 
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(isScrubbing ? "INSPECTING POINT" : "LATEST IN \(contextLabel)")
-                    .font(.caption2.weight(.bold))
-                    .tracking(1.0)
-                    .foregroundStyle(isScrubbing ? accent : AmoledPalette.mutedText)
+            if let pt = selectedPoint {
+                // Active scrub inspection
+                HStack {
+                    Text("INSPECTING POINT")
+                        .font(.caption2.weight(.bold))
+                        .tracking(1.0)
+                        .foregroundStyle(accent)
 
-                Spacer()
+                    Spacer()
 
-                if let date = pt?.date {
-                    Text(date.formatted(.dateTime.month(.abbreviated).day().year()))
+                    Text(pt.date.formatted(.dateTime.month(.abbreviated).day().year()))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(AmoledPalette.primaryText)
                 }
-            }
 
-            if let pt {
                 HStack(spacing: 12) {
                     inspectorMetric(
                         label: "Scale",
@@ -51,9 +49,65 @@ struct ChartInspectorBanner: View {
                         color: favorable ? AmoledPalette.positiveGreen : AmoledPalette.warningAmber
                     )
                 }
+            } else if let first = filteredPoints.first, let last = filteredPoints.last {
+                // Dynamic timeframe-scoped summary
+                let spanDays = max(1.0, last.date.timeIntervalSince(first.date) / 86400.0)
+                let periodTrendDelta = last.trendWeightKg - first.trendWeightKg
+                let weeklyRate = spanDays >= 2.0 ? (periodTrendDelta / spanDays) * 7.0 : nil
+                let isFavorable = isLosingGoal ? periodTrendDelta <= 0 : periodTrendDelta >= 0
+                let deltaColor = abs(periodTrendDelta) < 0.04
+                    ? AmoledPalette.primaryText
+                    : (isFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
+
+                HStack {
+                    Text("\(contextLabel) SUMMARY")
+                        .font(.caption2.weight(.bold))
+                        .tracking(1.0)
+                        .foregroundStyle(AmoledPalette.mutedText)
+
+                    Spacer()
+
+                    Text(dateSpanText(from: first.date, to: last.date))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AmoledPalette.primaryText)
+                }
+
+                HStack(spacing: 12) {
+                    inspectorMetric(
+                        label: "Period Change",
+                        value: unit.formatDelta(periodTrendDelta, includeUnit: true, decimals: 1),
+                        color: deltaColor
+                    )
+
+                    inspectorMetric(
+                        label: "Start → End",
+                        value: "\(unit.format(first.trendWeightKg, includeUnit: false, decimals: 1)) → \(unit.format(last.trendWeightKg, includeUnit: true, decimals: 1))",
+                        color: AmoledPalette.primaryText
+                    )
+
+                    inspectorMetric(
+                        label: "Avg / Week",
+                        value: weeklyRate.map { unit.formatRatePerWeek($0) } ?? "—",
+                        color: weeklyRate == nil ? AmoledPalette.mutedText : deltaColor
+                    )
+                }
             }
         }
         .amoledCard(padding: 14, cornerRadius: 18)
+        .animation(.easeInOut(duration: 0.15), value: isScrubbing)
+    }
+
+    private func dateSpanText(from start: Date, to end: Date) -> String {
+        let cal = Calendar.current
+        if cal.component(.year, from: start) == cal.component(.year, from: end) {
+            let s = start.formatted(.dateTime.month(.abbreviated).day())
+            let e = end.formatted(.dateTime.month(.abbreviated).day().year())
+            return "\(s) – \(e)"
+        } else {
+            let s = start.formatted(.dateTime.month(.abbreviated).day().year())
+            let e = end.formatted(.dateTime.month(.abbreviated).day().year())
+            return "\(s) – \(e)"
+        }
     }
 
     private func inspectorMetric(label: String, value: String, color: Color) -> some View {
@@ -87,12 +141,14 @@ struct WeightTrendChartCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Chart {
-                // 1. Shaded green/red variance region vs 30 days prior
+                // 1. Shaded green/red variance region vs 30 days prior (normalized yStart <= yEnd)
                 ForEach(varianceSegments) { seg in
+                    let lowVal = unit.chartValue(fromKg: min(seg.baselineKg, seg.trendKg))
+                    let highVal = unit.chartValue(fromKg: max(seg.baselineKg, seg.trendKg))
                     AreaMark(
                         x: .value("Date", seg.date),
-                        yStart: .value("30d Prior", unit.chartValue(fromKg: seg.baselineKg)),
-                        yEnd: .value("Trend", unit.chartValue(fromKg: seg.trendKg)),
+                        yStart: .value("VarianceLow", lowVal),
+                        yEnd: .value("VarianceHigh", highVal),
                         series: .value("VarianceSeries", "seg-\(seg.seriesId)")
                     )
                     .foregroundStyle(

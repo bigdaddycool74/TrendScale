@@ -58,7 +58,7 @@ struct PersonalRecordsCard: View {
                 recordTile(
                     icon: "chart.line.downtrend.xyaxis",
                     iconColor: accent,
-                    title: summary.isLosingGoal ? "Longest Downward Trend" : "Longest Upward Trend",
+                    title: summary.isLosingGoal ? "Longest Down Streak" : "Longest Up Streak",
                     value: streakDays > 0 ? formatStreakDuration(days: streakDays) : "—",
                     subtitle: streakDays >= 7 ? "\(streakDays) consecutive days" : "Building streak"
                 )
@@ -69,15 +69,16 @@ struct PersonalRecordsCard: View {
 
     private func recordTile(icon: String, iconColor: Color, title: String, value: String, subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 5) {
+            HStack(alignment: .top, spacing: 5) {
                 Image(systemName: icon)
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(iconColor)
+                    .padding(.top, 2)
                 Text(title)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(AmoledPalette.secondaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Text(value)

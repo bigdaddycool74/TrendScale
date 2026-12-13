@@ -959,31 +959,58 @@ enum TrendEngine {
 
     /// Splits points into contiguous favorable (green) / unfavorable (red) segments comparing
     /// current trend weight against the trend weight 30 days prior.
+    /// Breaks segments across large logging gaps (>14d) and inserts exact crossover points
+    /// so shaded bands stay clean and undistorted across 90D, 6M, 1Y, and All ranges.
     static func buildVarianceSegments(points: [TrendPoint], isLosingGoal: Bool) -> [VarianceSegmentPoint] {
         let eligible = points.compactMap { pt -> (TrendPoint, Double)? in
             guard let prior = pt.prior30dTrendKg else { return nil }
             return (pt, prior)
         }
-        guard !eligible.isEmpty else { return [] }
+        guard eligible.count >= 2 else { return [] }
 
         var segments: [VarianceSegmentPoint] = []
         var seriesId = 0
         var lastFavorable: Bool? = nil
+        var prevDate: Date? = nil
 
         for (idx, item) in eligible.enumerated() {
             let (pt, prior) = item
             let favorable = isLosingGoal ? (pt.trendWeightKg <= prior) : (pt.trendWeightKg >= prior)
 
-            if let prevFav = lastFavorable, prevFav != favorable {
-                // Bridge point at the transition to avoid visual gaps
+            // Break polygon across large gaps (>14 days without weigh-ins)
+            if let prevD = prevDate, pt.date.timeIntervalSince(prevD) > 14 * 86400 {
                 seriesId += 1
+                lastFavorable = nil
+            } else if let prevFav = lastFavorable, prevFav != favorable {
+                // Compute exact crossing point between prev and current so red/green never overlap
                 let prevItem = eligible[idx - 1]
+                let d0 = prevItem.0.trendWeightKg - prevItem.1
+                let d1 = pt.trendWeightKg - prior
+                let denom = d0 - d1
+                let t = abs(denom) > 1e-6 ? max(0.0, min(1.0, d0 / denom)) : 0.5
+                let crossTime = prevItem.0.date.timeIntervalSince1970
+                    + t * (pt.date.timeIntervalSince1970 - prevItem.0.date.timeIntervalSince1970)
+                let crossDate = Date(timeIntervalSince1970: crossTime)
+                let crossWeight = prevItem.0.trendWeightKg + t * (pt.trendWeightKg - prevItem.0.trendWeightKg)
+
+                // Close previous segment cleanly at crossover
                 segments.append(VarianceSegmentPoint(
-                    id: "\(seriesId)-bridge-\(idx)",
+                    id: "\(seriesId)-cross-end-\(idx)",
                     seriesId: seriesId,
-                    date: prevItem.0.date,
-                    trendKg: prevItem.0.trendWeightKg,
-                    baselineKg: prevItem.1,
+                    date: crossDate,
+                    trendKg: crossWeight,
+                    baselineKg: crossWeight,
+                    isFavorable: prevFav
+                ))
+
+                // Start new segment cleanly at crossover
+                seriesId += 1
+                segments.append(VarianceSegmentPoint(
+                    id: "\(seriesId)-cross-start-\(idx)",
+                    seriesId: seriesId,
+                    date: crossDate,
+                    trendKg: crossWeight,
+                    baselineKg: crossWeight,
                     isFavorable: favorable
                 ))
             }
@@ -997,9 +1024,12 @@ enum TrendEngine {
                 isFavorable: favorable
             ))
             lastFavorable = favorable
+            prevDate = pt.date
         }
 
-        return segments
+        // Remove orphan single-point series that cannot form an area polygon
+        let counts = Dictionary(grouping: segments, by: \.seriesId).mapValues(\.count)
+        return segments.filter { (counts[$0.seriesId] ?? 0) >= 2 }
     }
 
     // MARK: Monthly Analytics (Single Source of Truth)

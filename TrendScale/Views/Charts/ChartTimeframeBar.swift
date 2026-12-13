@@ -6,34 +6,35 @@ struct ChartTimeframeBar: View {
     let onSelect: (ChartTimeframe) -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(ChartTimeframe.allCases) { tf in
-                    let isSelected = timeframe == tf
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            timeframe = tf
-                            onSelect(tf)
-                        }
-                    } label: {
-                        Text(tf.rawValue)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(isSelected ? .black : AmoledPalette.secondaryText)
-                            .padding(.horizontal, tf == .monthly ? 13 : 11)
-                            .padding(.vertical, 8)
-                            .background(
-                                Capsule()
-                                    .fill(isSelected ? accent : AmoledPalette.cardSurface)
-                            )
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(isSelected ? Color.clear : AmoledPalette.hairline, lineWidth: 1)
-                            )
+        HStack(spacing: 4) {
+            ForEach(ChartTimeframe.allCases) { tf in
+                let isSelected = timeframe == tf
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        timeframe = tf
+                        onSelect(tf)
                     }
-                    .buttonStyle(.plain)
+                } label: {
+                    Text(tf.rawValue)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(isSelected ? .black : AmoledPalette.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .padding(.horizontal, tf == .monthly ? 9 : 6)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: tf == .monthly ? nil : .infinity)
+                        .background(
+                            Capsule()
+                                .fill(isSelected ? accent : AmoledPalette.cardSurface)
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(isSelected ? Color.clear : AmoledPalette.hairline, lineWidth: 1)
+                        )
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.vertical, 1)
         }
+        .padding(.vertical, 1)
     }
 }

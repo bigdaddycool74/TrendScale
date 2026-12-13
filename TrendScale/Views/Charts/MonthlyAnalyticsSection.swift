@@ -416,3 +416,130 @@ struct MonthlyComparisonBarChartCard: View {
         .amoledCard()
     }
 }
+
+// MARK: - Month-by-Month Progress Breakdown List
+
+struct MonthlyProgressListCard: View {
+    let months: [MonthlyMetrics]
+    let activeMonthId: String?
+    let isMonthlyMode: Bool
+    let isLosingGoal: Bool
+    let unit: WeightUnit
+    let accent: Color
+    let onSelectMonth: (MonthlyMetrics) -> Void
+
+    @State private var showAllMonths: Bool = false
+
+    private var currentCalendarMonthKey: String {
+        TrendEngine.monthKey(for: Date())
+    }
+
+    private var orderedMonths: [MonthlyMetrics] {
+        Array(months.reversed())
+    }
+
+    private var visibleMonths: [MonthlyMetrics] {
+        if showAllMonths || orderedMonths.count <= 6 {
+            return orderedMonths
+        }
+        return Array(orderedMonths.prefix(6))
+    }
+
+    var body: some View {
+        if !orderedMonths.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionCardHeader(
+                    title: "Monthly Progress",
+                    icon: "calendar",
+                    accent: accent,
+                    trailingBadge: "\(orderedMonths.count) \(orderedMonths.count == 1 ? "Month" : "Months")"
+                )
+
+                VStack(spacing: 0) {
+                    ForEach(Array(visibleMonths.enumerated()), id: \.element.id) { idx, month in
+                        let isSelected = isMonthlyMode && month.id == activeMonthId
+                        let isCurrentMonth = month.id == currentCalendarMonthKey
+                        let favorable = isLosingGoal ? month.netChangeKg <= 0 : month.netChangeKg >= 0
+                        let deltaColor: Color = abs(month.netChangeKg) < 0.04
+                            ? AmoledPalette.primaryText
+                            : (favorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
+
+                        Button {
+                            onSelectMonth(month)
+                        } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(month.fullTitle)
+                                            .font(.subheadline.weight(isSelected ? .bold : .semibold))
+                                            .foregroundStyle(isSelected ? accent : AmoledPalette.primaryText)
+
+                                        if isCurrentMonth {
+                                            Text("So far")
+                                                .font(.system(size: 9, weight: .bold))
+                                                .foregroundStyle(accent)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(accent.opacity(0.14), in: Capsule())
+                                        }
+                                    }
+
+                                    Text("\(month.daysWeighed) \(month.daysWeighed == 1 ? "weigh-in" : "weigh-ins")")
+                                        .font(.caption2)
+                                        .foregroundStyle(AmoledPalette.mutedText)
+                                }
+
+                                Spacer()
+
+                                Text(unit.formatDelta(month.netChangeKg, includeUnit: true, decimals: 1))
+                                    .font(.subheadline.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(deltaColor)
+
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(isSelected ? accent : AmoledPalette.mutedText)
+                            }
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(isSelected ? accent.opacity(0.10) : Color.clear)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        if idx < visibleMonths.count - 1 {
+                            Divider()
+                                .overlay(AmoledPalette.hairline)
+                                .padding(.horizontal, 10)
+                        }
+                    }
+                }
+                .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                if orderedMonths.count > 6 {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAllMonths.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Text(showAllMonths ? "Show Recent Months" : "Show All \(orderedMonths.count) Months")
+                                .font(.caption.weight(.semibold))
+                            Spacer()
+                            Image(systemName: showAllMonths ? "chevron.up" : "chevron.down")
+                                .font(.caption2.weight(.bold))
+                        }
+                        .foregroundStyle(accent)
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                        .background(AmoledPalette.elevatedSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .amoledCard()
+        }
+    }
+}

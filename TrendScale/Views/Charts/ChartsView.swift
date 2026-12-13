@@ -83,8 +83,10 @@ struct ChartsView: View {
         for pt in filteredPoints {
             values.append(unit.chartValue(fromKg: pt.rawWeightKg))
             values.append(unit.chartValue(fromKg: pt.trendWeightKg))
-            if showVarianceBand, let prior = pt.prior30dTrendKg {
-                values.append(unit.chartValue(fromKg: prior))
+        }
+        if showVarianceBand {
+            for seg in varianceSegments {
+                values.append(unit.chartValue(fromKg: seg.baselineKg))
             }
         }
         if showReferenceLines {
@@ -124,14 +126,19 @@ struct ChartsView: View {
             ZStack {
                 AmoledPalette.background.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(spacing: 14) {
-                        ChartTimeframeBar(timeframe: $timeframe, accent: accent) { tf in
-                            rawSelectedDate = nil
-                            if tf == .monthly, activeMonthMetrics == nil, let latest = allMonthlyMetrics.last {
-                                selectedMonthStart = latest.monthStart
+                ScrollViewReader { scrollProxy in
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            Color.clear
+                                .frame(height: 0)
+                                .id("chartsTopAnchor")
+
+                            ChartTimeframeBar(timeframe: $timeframe, accent: accent) { tf in
+                                rawSelectedDate = nil
+                                if tf == .monthly, activeMonthMetrics == nil, let latest = allMonthlyMetrics.last {
+                                    selectedMonthStart = latest.monthStart
+                                }
                             }
-                        }
 
                         if timeframe == .monthly, !allMonthlyMetrics.isEmpty {
                             MonthNavigatorBar(
@@ -161,8 +168,8 @@ struct ChartsView: View {
 
                             ChartInspectorBanner(
                                 selectedPoint: selectedPoint,
-                                fallbackPoint: filteredPoints.last,
-                                contextLabel: timeframe == .monthly ? (activeMonthMetrics?.shortLabel.uppercased() ?? "MONTH") : timeframe.rawValue,
+                                filteredPoints: filteredPoints,
+                                contextLabel: timeframe == .monthly ? (activeMonthMetrics?.shortLabel.uppercased() ?? "MONTH") : timeframe.rawValue.uppercased(),
                                 unit: unit,
                                 isLosingGoal: summary.isLosingGoal,
                                 accent: accent
@@ -215,6 +222,23 @@ struct ChartsView: View {
                             }
                         }
 
+                        // Month-by-Month Progress Breakdown
+                        MonthlyProgressListCard(
+                            months: allMonthlyMetrics,
+                            activeMonthId: activeMonthMetrics?.id,
+                            isMonthlyMode: timeframe == .monthly,
+                            isLosingGoal: summary.isLosingGoal,
+                            unit: unit,
+                            accent: accent
+                        ) { chosenMonth in
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                timeframe = .monthly
+                                selectedMonthStart = chosenMonth.monthStart
+                                rawSelectedDate = nil
+                                scrollProxy.scrollTo("chartsTopAnchor", anchor: .top)
+                            }
+                        }
+
                         // Deeper Analytics: Personal Records & BMI Spectrum
                         PersonalRecordsCard(
                             summary: summary,
@@ -232,6 +256,7 @@ struct ChartsView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 90)
+                    }
                 }
             }
             .navigationTitle("Charts")
