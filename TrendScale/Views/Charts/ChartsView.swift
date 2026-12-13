@@ -214,6 +214,20 @@ struct ChartsView: View {
                                 )
                             }
                         }
+
+                        // Deeper Analytics: Personal Records & BMI Spectrum
+                        PersonalRecordsCard(
+                            summary: summary,
+                            unit: unit,
+                            accent: accent
+                        )
+
+                        BMICard(
+                            profile: profile,
+                            summary: summary,
+                            unit: unit,
+                            accent: accent
+                        )
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)

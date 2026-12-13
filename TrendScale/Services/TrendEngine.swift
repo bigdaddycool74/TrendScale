@@ -132,6 +132,10 @@ struct TrendSummary {
     let weeklyRate14dKg: Double?
     let weeklyRate30dKg: Double?
     let weeklyRate90dKg: Double?
+    let weeklyRateAllTimeKg: Double?
+    let change7dKg: Double?
+    let change30dKg: Double?
+    let change90dKg: Double?
     let momentum: TrendMomentum?
     let personalRecords: PersonalRecords
     let isLosingGoal: Bool
@@ -201,6 +205,10 @@ enum TrendEngine {
                 weeklyRate14dKg: nil,
                 weeklyRate30dKg: nil,
                 weeklyRate90dKg: nil,
+                weeklyRateAllTimeKg: nil,
+                change7dKg: nil,
+                change30dKg: nil,
+                change90dKg: nil,
                 momentum: nil,
                 personalRecords: PersonalRecords(best7DayDropKg: nil, best7DayDropDate: nil, longestFavorableTrendDays: 0),
                 isLosingGoal: (profile.startWeightKg ?? profile.goalWeightKg) >= profile.goalWeightKg,
@@ -229,11 +237,20 @@ enum TrendEngine {
             ? recent10d.map(\.rawWeightKg).min()
             : recent10d.map(\.rawWeightKg).max()
 
-        // Multi-window rates (7d, 14d, 30d, 90d)
+        // Multi-window rates (7d, 14d, 30d, 90d, All Time) & total changes
         let (rate7d, isTrueWoW) = computeWeeklyRate7d(points: workingPoints)
         let rate14d = computeWeeklyRate(days: 14, minFallbackDays: 3.0, points: workingPoints)
         let rate30d = computeWeeklyRate30d(points: workingPoints)
         let rate90d = computeWeeklyRate(days: 90, minFallbackDays: 21.0, points: workingPoints)
+        let rateAllTime: Double? = {
+            guard let first = workingPoints.first else { return nil }
+            let days = latest.date.timeIntervalSince(first.date) / 86400.0
+            guard days >= 2.0 else { return nil }
+            return ((currentTrendKg - effectiveStartKg) / days) * 7.0
+        }()
+        let change7d = computeWindowChange(days: 7, minFallbackDays: 1.0, points: workingPoints)
+        let change30d = computeWindowChange(days: 30, minFallbackDays: 2.0, points: workingPoints)
+        let change90d = computeWindowChange(days: 90, minFallbackDays: 21.0, points: workingPoints)
         let momentum = computeMomentum(rate7d: rate7d, rate30d: rate30d, isLosingGoal: isLosingGoal)
         let personalRecords = computePersonalRecords(points: workingPoints, isLosingGoal: isLosingGoal)
 
@@ -300,6 +317,10 @@ enum TrendEngine {
             weeklyRate14dKg: rate14d,
             weeklyRate30dKg: rate30d,
             weeklyRate90dKg: rate90d,
+            weeklyRateAllTimeKg: rateAllTime,
+            change7dKg: change7d,
+            change30dKg: change30d,
+            change90dKg: change90d,
             momentum: momentum,
             personalRecords: personalRecords,
             isLosingGoal: isLosingGoal,
@@ -602,6 +623,20 @@ enum TrendEngine {
         let availableDays = latest.date.timeIntervalSince(oldest.date) / 86400.0
         guard availableDays >= minFallbackDays else { return nil }
         return ((latest.trendWeightKg - oldest.trendWeightKg) / availableDays) * 7.0
+    }
+
+    private static func computeWindowChange(days windowDays: Int, minFallbackDays: Double, points: [TrendPoint]) -> Double? {
+        guard let latest = points.last, points.count >= 2 else { return nil }
+        let targetDate = latest.date.addingTimeInterval(-Double(windowDays) * 86400)
+
+        if let priorTrend = interpolatedTrend(at: targetDate, in: points) {
+            return latest.trendWeightKg - priorTrend
+        }
+
+        guard let oldest = points.first else { return nil }
+        let availableDays = latest.date.timeIntervalSince(oldest.date) / 86400.0
+        guard availableDays >= minFallbackDays else { return nil }
+        return latest.trendWeightKg - oldest.trendWeightKg
     }
 
     private static func computeMomentum(rate7d: Double?, rate30d: Double?, isLosingGoal: Bool) -> TrendMomentum? {

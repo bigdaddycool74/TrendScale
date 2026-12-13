@@ -37,7 +37,7 @@ struct SummaryView: View {
                         accent: accent
                     )
 
-                    // 3. Weekly Rate Card
+                    // 3. Weight Trends (Compact 4-Tile Strip)
                     WeeklyRateCard(
                         summary: summary,
                         unit: unit,
@@ -46,14 +46,6 @@ struct SummaryView: View {
 
                     // 4. Predictions Card (ETAs / Date Sim / Commit)
                     PredictionsCard(
-                        profile: profile,
-                        summary: summary,
-                        unit: unit,
-                        accent: accent
-                    )
-
-                    // 5. BMI Spectrum Card
-                    BMICard(
                         profile: profile,
                         summary: summary,
                         unit: unit,
@@ -82,11 +74,19 @@ struct SummaryView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: onLogWeightTap) {
                         Image(systemName: "plus")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 30, height: 30)
-                            .background(accent, in: Circle())
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(accent)
+                            .frame(width: 38, height: 38)
+                            .background(
+                                Circle()
+                                    .fill(accent.opacity(0.20))
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(accent.opacity(0.55), lineWidth: 1.25)
+                                    )
+                            )
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Log Weight")
                 }
             }
