@@ -227,14 +227,18 @@ struct MonthlyPerformanceCard: View {
 
             // Month-over-Month Banner
             VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text("\(unit.format(month.startTrendKg)) → \(unit.format(month.endTrendKg))")
+                HStack(spacing: 8) {
+                    Text("\(unit.format(month.startTrendKg, includeUnit: false, decimals: 1)) → \(unit.format(month.endTrendKg, includeUnit: true, decimals: 1))")
                         .font(.subheadline.weight(.bold).monospacedDigit())
                         .foregroundStyle(AmoledPalette.primaryText)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                    Spacer(minLength: 4)
                     Text(unit.formatDelta(month.netChangeKg, includeUnit: true, decimals: 1))
                         .font(.subheadline.weight(.bold).monospacedDigit())
                         .foregroundStyle(netFavorable ? AmoledPalette.positiveGreen : AmoledPalette.negativeRed)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
 
                 Text(momBannerText)
@@ -326,7 +330,7 @@ struct MonthlyPerformanceCard: View {
                 .font(.subheadline.weight(.bold).monospacedDigit())
                 .foregroundStyle(primaryColor)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.68)
 
             Text(subtitle)
                 .font(.caption2.monospacedDigit())

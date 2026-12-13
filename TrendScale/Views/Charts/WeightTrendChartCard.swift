@@ -72,23 +72,31 @@ struct ChartInspectorBanner: View {
                         .foregroundStyle(AmoledPalette.primaryText)
                 }
 
-                HStack(spacing: 12) {
+                HStack(spacing: 8) {
                     inspectorMetric(
                         label: "Period Change",
                         value: unit.formatDelta(periodTrendDelta, includeUnit: true, decimals: 1),
-                        color: deltaColor
+                        color: deltaColor,
+                        alignment: .leading
                     )
+
+                    Spacer(minLength: 4)
 
                     inspectorMetric(
                         label: "Start → End",
                         value: "\(unit.format(first.trendWeightKg, includeUnit: false, decimals: 1)) → \(unit.format(last.trendWeightKg, includeUnit: true, decimals: 1))",
-                        color: AmoledPalette.primaryText
+                        color: AmoledPalette.primaryText,
+                        alignment: .center
                     )
+                    .layoutPriority(1)
+
+                    Spacer(minLength: 4)
 
                     inspectorMetric(
                         label: "Avg / Week",
                         value: weeklyRate.map { unit.formatRatePerWeek($0) } ?? "—",
-                        color: weeklyRate == nil ? AmoledPalette.mutedText : deltaColor
+                        color: weeklyRate == nil ? AmoledPalette.mutedText : deltaColor,
+                        alignment: .trailing
                     )
                 }
             }
@@ -110,18 +118,24 @@ struct ChartInspectorBanner: View {
         }
     }
 
-    private func inspectorMetric(label: String, value: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func inspectorMetric(
+        label: String,
+        value: String,
+        color: Color,
+        alignment: HorizontalAlignment = .leading
+    ) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
             Text(label)
                 .font(.caption2)
                 .foregroundStyle(AmoledPalette.mutedText)
+                .lineLimit(1)
             Text(value)
                 .font(.subheadline.weight(.bold).monospacedDigit())
                 .foregroundStyle(color)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.68)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: alignment == .center ? nil : .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
     }
 }
 
