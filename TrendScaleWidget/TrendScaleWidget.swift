@@ -7,22 +7,27 @@ struct TrendScaleWidgetEntry: TimelineEntry {
     let date: Date
     /// Live snapshot from the shared App Group; nil until the app has published data.
     let snapshot: WidgetSnapshot?
+    /// Why `snapshot` is nil (signing/App Group issue vs. empty data).
+    var diagnostic: String? = nil
 }
 
 struct TrendScaleTimelineProvider: TimelineProvider {
+    private static func makeEntry(date: Date) -> TrendScaleWidgetEntry {
+        let result = WidgetDataBridge.loadResult()
+        return TrendScaleWidgetEntry(date: date, snapshot: result.snapshot, diagnostic: result.diagnostic)
+    }
+
     func placeholder(in context: Context) -> TrendScaleWidgetEntry {
-        TrendScaleWidgetEntry(date: Date(), snapshot: WidgetDataBridge.load())
+        Self.makeEntry(date: Date())
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TrendScaleWidgetEntry) -> Void) {
-        let snapshot = WidgetDataBridge.load()
-        completion(TrendScaleWidgetEntry(date: Date(), snapshot: snapshot))
+        completion(Self.makeEntry(date: Date()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TrendScaleWidgetEntry>) -> Void) {
-        let snapshot = WidgetDataBridge.load()
         let now = Date()
-        let entry = TrendScaleWidgetEntry(date: now, snapshot: snapshot)
+        let entry = Self.makeEntry(date: now)
         let nextRefresh = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(1800)
         let timeline = Timeline(entries: [entry], policy: .after(nextRefresh))
         completion(timeline)
@@ -61,7 +66,7 @@ struct TrendScaleWidgetEntryView: View {
         if let snapshot = entry.snapshot {
             liveBody(snapshot)
         } else {
-            EmptyWidgetView()
+            EmptyWidgetView(diagnostic: entry.diagnostic)
                 .containerBackground(WidgetStyle.amoledBlack, for: .widget)
         }
     }
@@ -91,6 +96,8 @@ struct TrendScaleWidgetEntryView: View {
 // MARK: - Empty State
 
 private struct EmptyWidgetView: View {
+    let diagnostic: String?
+
     var body: some View {
         VStack(spacing: 4) {
             Image(systemName: "scalemass")
@@ -98,8 +105,10 @@ private struct EmptyWidgetView: View {
             Text("Open TrendScale")
                 .font(.system(size: 12, weight: .semibold))
                 .multilineTextAlignment(.center)
-            Text("to log a weigh-in")
+            Text(diagnostic ?? "to log a weigh-in")
                 .font(.system(size: 10))
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(WidgetStyle.secondaryText)
         }
         .foregroundStyle(.white)

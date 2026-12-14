@@ -66,6 +66,10 @@ struct TrendScaleApp: App {
         WindowGroup {
             ContentView()
                 .preferredColorScheme(themeMode.colorScheme)
+                .task {
+                    // Publish as soon as the container is loaded, independent of any view @Query timing.
+                    WidgetSnapshotSync.updateSnapshot(context: modelContainer.mainContext)
+                }
         }
         .modelContainer(modelContainer)
     }

@@ -1,10 +1,39 @@
 import Foundation
+import SwiftData
 
 /// Main-app helper that converts a `UserProfile` + `TrendSummary` into a `WidgetSnapshot`
 /// and pushes it through `WidgetDataBridge` to update Home Screen & Lock Screen widgets.
 enum WidgetSnapshotSync {
+    /// Entries for `profile`, falling back to a direct ModelContext fetch when the
+    /// relationship array is not yet faulted (the cause of empty widgets after launch).
+    private static func resolveEntries(for profile: UserProfile) -> [WeightEntry] {
+        let related = profile.sortedEntriesAscending
+        if !related.isEmpty { return related }
+        guard let context = profile.modelContext,
+              let all = try? context.fetch(FetchDescriptor<WeightEntry>(sortBy: [SortDescriptor(\.date)])) else {
+            return related
+        }
+        let profileCount = (try? context.fetchCount(FetchDescriptor<UserProfile>())) ?? 1
+        return all.filter { $0.profile?.id == profile.id || ($0.profile == nil && profileCount == 1) }
+    }
+
+    /// Queries the active profile straight from the context and publishes. Safe to call at launch.
+    @MainActor
+    static func updateSnapshot(context: ModelContext) {
+        guard let profiles = try? context.fetch(FetchDescriptor<UserProfile>(sortBy: [SortDescriptor(\.createdAt)])),
+              !profiles.isEmpty else {
+            WidgetDataBridge.clear()
+            return
+        }
+        let populated = { (p: UserProfile) in resolveEntries(for: p).count }
+        let active = profiles.filter(\.isActive).max { populated($0) < populated($1) }
+            ?? profiles.max { populated($0) < populated($1) }
+            ?? profiles[0]
+        publish(for: active)
+    }
+
     static func publish(for profile: UserProfile, summary: TrendSummary? = nil) {
-        let computed = summary ?? TrendEngine.analyze(profile: profile)
+        let computed = summary ?? TrendEngine.analyze(profile: profile, explicitEntries: resolveEntries(for: profile))
         guard let smoothedKg = computed.currentTrendWeightKg,
               let rawKg = computed.latestRawWeightKg else {
             WidgetDataBridge.clear()

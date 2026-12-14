@@ -113,51 +113,115 @@ struct WidgetSnapshot: Codable, Equatable {
     #endif
 }
 
+/// Result of reading the shared store; lets the widget explain *why* it has no data.
+enum WidgetLoadResult {
+    case loaded(WidgetSnapshot)
+    /// App Group container could not be resolved (entitlement missing/stripped by signing).
+    case containerUnavailable
+    /// Container is reachable but the app has not published anything yet.
+    case notSyncedYet
+    /// App published, but the active profile has no weigh-ins.
+    case noWeighIns
+    case decodeFailed
+
+    var snapshot: WidgetSnapshot? {
+        if case .loaded(let s) = self { return s }
+        return nil
+    }
+
+    var diagnostic: String? {
+        switch self {
+        case .loaded: return nil
+        case .containerUnavailable: return "Shared container unavailable"
+        case .notSyncedYet: return "Waiting for app to sync"
+        case .noWeighIns: return "No weigh-ins found"
+        case .decodeFailed: return "Snapshot unreadable"
+        }
+    }
+}
+
 /// Shared App Group bridge between the main TrendScale app and TrendScaleWidget extension.
-/// Both targets use the same suite name, key, and ISO-8601 JSON encoding.
+/// Writes to BOTH the App Group container directory (`widget_snapshot.json`) and
+/// `UserDefaults(suiteName:)`; reads from whichever is available.
 enum WidgetDataBridge {
     static let appGroupIdentifier = "group.com.bigdaddycool74.TrendScale"
     private static let snapshotKey = "trendscale_widget_snapshot_v1"
+    private static let emptyKey = "trendscale_widget_empty_v1"
+    private static let fileName = "widget_snapshot.json"
+    private static let emptyFileName = "widget_empty.marker"
     private static let log = Logger(subsystem: "com.bigdaddycool74.TrendScale", category: "WidgetDataBridge")
 
-    private static var sharedDefaults: UserDefaults? {
-        let defaults = UserDefaults(suiteName: appGroupIdentifier)
-        if defaults == nil {
-            log.error("App Group \(appGroupIdentifier, privacy: .public) is unavailable; widget data cannot be shared.")
-        }
-        return defaults
+    /// Non-nil only when the App Group entitlement is actually granted to this process.
+    static var containerURL: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
     }
 
-    /// Writes the snapshot to the shared App Group and always asks WidgetKit to reload.
+    private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroupIdentifier) }
+
     static func save(_ snapshot: WidgetSnapshot) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        do {
-            let data = try encoder.encode(snapshot)
-            guard let defaults = sharedDefaults else { return }
-            defaults.set(data, forKey: snapshotKey)
-        } catch {
-            log.error("Failed to encode WidgetSnapshot: \(error.localizedDescription, privacy: .public)")
+        guard let data = try? encoder.encode(snapshot) else {
+            log.error("Failed to encode WidgetSnapshot")
             return
         }
+        var wrote = false
+        if let dir = containerURL {
+            do {
+                try data.write(to: dir.appendingPathComponent(fileName), options: .atomic)
+                try? FileManager.default.removeItem(at: dir.appendingPathComponent(emptyFileName))
+                wrote = true
+            } catch {
+                log.error("Container write failed: \(error.localizedDescription, privacy: .public)")
+            }
+        } else {
+            log.error("App Group container unavailable for \(appGroupIdentifier, privacy: .public)")
+        }
+        if let d = defaults {
+            d.set(data, forKey: snapshotKey)
+            d.set(false, forKey: emptyKey)
+            wrote = true
+        }
+        if !wrote { log.error("No shared store accepted the snapshot") }
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// Removes the stored snapshot (e.g. active profile has no weigh-ins) so widgets never show stale figures.
+    /// Marks the active profile as having no weigh-ins and removes any stale snapshot.
     static func clear() {
-        sharedDefaults?.removeObject(forKey: snapshotKey)
+        if let dir = containerURL {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(fileName))
+            try? Data("empty".utf8).write(to: dir.appendingPathComponent(emptyFileName), options: .atomic)
+        }
+        if let d = defaults {
+            d.removeObject(forKey: snapshotKey)
+            d.set(true, forKey: emptyKey)
+        }
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    static func load() -> WidgetSnapshot? {
-        guard let data = sharedDefaults?.data(forKey: snapshotKey) else { return nil }
+    static func loadResult() -> WidgetLoadResult {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        do {
-            return try decoder.decode(WidgetSnapshot.self, from: data)
-        } catch {
-            log.error("Failed to decode WidgetSnapshot: \(error.localizedDescription, privacy: .public)")
-            return nil
+        let dir = containerURL
+
+        var sawData = false
+        if let dir, let data = try? Data(contentsOf: dir.appendingPathComponent(fileName)) {
+            sawData = true
+            if let s = try? decoder.decode(WidgetSnapshot.self, from: data) { return .loaded(s) }
         }
+        if let data = defaults?.data(forKey: snapshotKey) {
+            sawData = true
+            if let s = try? decoder.decode(WidgetSnapshot.self, from: data) { return .loaded(s) }
+        }
+        if sawData { return .decodeFailed }
+
+        guard let dir else { return .containerUnavailable }
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent(emptyFileName).path)
+            || defaults?.bool(forKey: emptyKey) == true {
+            return .noWeighIns
+        }
+        return .notSyncedYet
     }
+
+    static func load() -> WidgetSnapshot? { loadResult().snapshot }
 }
