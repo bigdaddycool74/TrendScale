@@ -108,13 +108,13 @@ jobs:
           echo "=== Embedded entitlements: PlugIns/TrendScaleWidget.appex ==="
           WIDGET_ENT=$(codesign -d --entitlements :- Payload/TrendScale.app/PlugIns/TrendScaleWidget.appex 2>/dev/null)
           echo "$WIDGET_ENT"
-          echo "$WIDGET_ENT" | grep -q "group.com.bigdaddycool74.TrendScale" || { echo "::error::Missing App Group entitlement in TrendScaleWidget.appex"; exit 1; }
+          echo "$WIDGET_ENT" | grep -q "group.07ebc045030d1934.1" || { echo "::error::Missing App Group entitlement in TrendScaleWidget.appex"; exit 1; }
 
           codesign --force --sign - --entitlements TrendScale/TrendScale.entitlements Payload/TrendScale.app
           echo "=== Embedded entitlements: TrendScale.app ==="
           APP_ENT=$(codesign -d --entitlements :- Payload/TrendScale.app 2>/dev/null)
           echo "$APP_ENT"
-          echo "$APP_ENT" | grep -q "group.com.bigdaddycool74.TrendScale" || { echo "::error::Missing App Group entitlement in TrendScale.app"; exit 1; }
+          echo "$APP_ENT" | grep -q "group.07ebc045030d1934.1" || { echo "::error::Missing App Group entitlement in TrendScale.app"; exit 1; }
 
           zip -qry dist/TrendScale.ipa Payload
           rm -rf Payload

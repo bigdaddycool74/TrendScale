@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import WidgetKit
 import OSLog
 
@@ -141,20 +142,30 @@ enum WidgetLoadResult {
 }
 
 /// Shared App Group bridge between the main TrendScale app and TrendScaleWidget extension.
-/// Writes to BOTH the App Group container directory (`widget_snapshot.json`) and
-/// `UserDefaults(suiteName:)`; reads from whichever is available.
+/// Mirrors PrayerApp's FlareStore-proven multi-channel sync:
+/// 1. App Group Container JSON File (`group.07ebc045030d1934.1/trendscale_widget_snapshot.json`)
+/// 2. App Group UserDefaults (`UserDefaults(suiteName:)` across candidate groups)
+/// 3. Shared Keychain (`kSecClassGenericPassword`, scoped to TrendScale)
 enum WidgetDataBridge {
-    static let appGroupIdentifier = "group.com.bigdaddycool74.TrendScale"
+    /// Pre-provisioned App Group identifier from the FlareStore signing certificate (matches PrayerApp).
+    static let primaryGroupIdentifier = "group.07ebc045030d1934.1"
+    /// Legacy App Group fallback identifier for Xcode / custom profiles.
+    static let legacyGroupIdentifier = "group.com.bigdaddycool74.TrendScale"
+    static let appGroupIdentifier = primaryGroupIdentifier
+
     private static let snapshotKey = "trendscale_widget_snapshot_v1"
     private static let emptyKey = "trendscale_widget_empty_v1"
-    private static let fileName = "widget_snapshot.json"
-    private static let emptyFileName = "widget_empty.marker"
+    private static let fileName = "trendscale_widget_snapshot.json"
+    private static let emptyFileName = "trendscale_widget_empty.marker"
+    private static let keychainService = "com.bigdaddycool74.trendscale.shared.widget.v1"
+    private static let keychainAccount = "trendscaleWidgetSnapshot"
+    private static let widgetKind = "TrendScaleWidget"
     private static let log = Logger(subsystem: "com.bigdaddycool74.TrendScale", category: "WidgetDataBridge")
 
-    /// Candidate App Group identifiers: primary `group.com.bigdaddycool74.TrendScale` first,
-    /// followed by any groups declared in `ALTAppGroups`, `embedded.mobileprovision`, or derived from bundle ID.
+    /// Candidate App Group identifiers: FlareStore pre-provisioned group first,
+    /// followed by `group.com.bigdaddycool74.TrendScale`, `ALTAppGroups`, `embedded.mobileprovision`, and derived bundle ID.
     static var candidateGroupIdentifiers: [String] {
-        var ids: [String] = [appGroupIdentifier]
+        var ids: [String] = [primaryGroupIdentifier, legacyGroupIdentifier]
 
         if let altGroups = Bundle.main.infoDictionary?["ALTAppGroups"] as? [String] {
             for group in altGroups where !group.isEmpty && !ids.contains(group) {
@@ -225,6 +236,7 @@ enum WidgetDataBridge {
             return
         }
 
+        // Channel 1: App Group Shared Container JSON File
         var wroteContainer = false
         for (groupID, dir) in resolvedContainers {
             do {
@@ -236,16 +248,22 @@ enum WidgetDataBridge {
             }
         }
         if !wroteContainer {
-            log.error("No App Group container available for \(appGroupIdentifier, privacy: .public)")
+            log.error("No App Group container available for \(primaryGroupIdentifier, privacy: .public)")
         }
 
+        // Channel 2: App Group UserDefaults
         for groupID in candidateGroupIdentifiers {
             if let defaults = UserDefaults(suiteName: groupID) {
                 defaults.set(data, forKey: snapshotKey)
                 defaults.set(false, forKey: emptyKey)
+                defaults.synchronize()
             }
         }
 
+        // Channel 3: Shared Keychain fallback
+        writeToSharedKeychain(data)
+
+        WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -259,8 +277,12 @@ enum WidgetDataBridge {
             if let defaults = UserDefaults(suiteName: groupID) {
                 defaults.removeObject(forKey: snapshotKey)
                 defaults.set(true, forKey: emptyKey)
+                defaults.synchronize()
             }
         }
+        deleteFromSharedKeychain()
+
+        WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -272,6 +294,7 @@ enum WidgetDataBridge {
         var snapshots: [WidgetSnapshot] = []
         var sawData = false
 
+        // Channel 1: App Group Shared Container JSON File
         for (_, dir) in containers {
             if let data = try? Data(contentsOf: dir.appendingPathComponent(fileName)) {
                 sawData = true
@@ -281,12 +304,21 @@ enum WidgetDataBridge {
             }
         }
 
+        // Channel 2: App Group UserDefaults
         for groupID in candidateGroupIdentifiers {
             if let data = UserDefaults(suiteName: groupID)?.data(forKey: snapshotKey) {
                 sawData = true
                 if let decoded = try? decoder.decode(WidgetSnapshot.self, from: data) {
                     snapshots.append(decoded)
                 }
+            }
+        }
+
+        // Channel 3: Shared Keychain fallback
+        if let keychainData = readFromSharedKeychain() {
+            sawData = true
+            if let decoded = try? decoder.decode(WidgetSnapshot.self, from: keychainData) {
+                snapshots.append(decoded)
             }
         }
 
@@ -310,4 +342,50 @@ enum WidgetDataBridge {
     }
 
     static func load() -> WidgetSnapshot? { loadResult().snapshot }
+
+    // MARK: - Shared Keychain Helpers
+
+    private static func writeToSharedKeychain(_ data: Data) {
+        let baseQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+        let attributesToUpdate: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+        ]
+        let status = SecItemUpdate(baseQuery as CFDictionary, attributesToUpdate as CFDictionary)
+        if status == errSecItemNotFound {
+            var addQuery = baseQuery
+            addQuery[kSecValueData as String] = data
+            addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            _ = SecItemAdd(addQuery as CFDictionary, nil)
+        }
+    }
+
+    private static func readFromSharedKeychain() -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess, let data = item as? Data else {
+            return nil
+        }
+        return data
+    }
+
+    private static func deleteFromSharedKeychain() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+        _ = SecItemDelete(query as CFDictionary)
+    }
 }
