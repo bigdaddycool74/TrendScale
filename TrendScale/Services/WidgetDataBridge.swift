@@ -1,5 +1,6 @@
 import Foundation
 import WidgetKit
+import OSLog
 
 /// Lightweight JSON payload written to the shared App Group container so
 /// Home Screen and Lock Screen WidgetKit views always reflect the latest trend.
@@ -91,6 +92,8 @@ struct WidgetSnapshot: Codable, Equatable {
             && profileName == other.profileName
     }
 
+    #if DEBUG
+    /// Preview-only sample data. Never used by production timeline entries.
     static let placeholder = WidgetSnapshot(
         smoothedWeight: 82.4,
         rawWeight: 82.1,
@@ -107,39 +110,54 @@ struct WidgetSnapshot: Codable, Equatable {
         profileName: "TrendScale",
         updatedAt: Date()
     )
+    #endif
 }
 
 /// Shared App Group bridge between the main TrendScale app and TrendScaleWidget extension.
+/// Both targets use the same suite name, key, and ISO-8601 JSON encoding.
 enum WidgetDataBridge {
     static let appGroupIdentifier = "group.com.bigdaddycool74.TrendScale"
     private static let snapshotKey = "trendscale_widget_snapshot_v1"
+    private static let log = Logger(subsystem: "com.bigdaddycool74.TrendScale", category: "WidgetDataBridge")
 
-    static func save(_ snapshot: WidgetSnapshot) {
-        if let existing = load(), existing.isContentEquivalent(to: snapshot) {
-            return
+    private static var sharedDefaults: UserDefaults? {
+        let defaults = UserDefaults(suiteName: appGroupIdentifier)
+        if defaults == nil {
+            log.error("App Group \(appGroupIdentifier, privacy: .public) is unavailable; widget data cannot be shared.")
         }
+        return defaults
+    }
 
+    /// Writes the snapshot to the shared App Group and always asks WidgetKit to reload.
+    static func save(_ snapshot: WidgetSnapshot) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(snapshot) else { return }
-
-        if let sharedDefaults = UserDefaults(suiteName: appGroupIdentifier) {
-            sharedDefaults.set(data, forKey: snapshotKey)
-        } else {
-            // Fallback for local/unsigned debug environments without App Group provisioning
-            UserDefaults.standard.set(data, forKey: snapshotKey)
+        do {
+            let data = try encoder.encode(snapshot)
+            guard let defaults = sharedDefaults else { return }
+            defaults.set(data, forKey: snapshotKey)
+        } catch {
+            log.error("Failed to encode WidgetSnapshot: \(error.localizedDescription, privacy: .public)")
+            return
         }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
 
+    /// Removes the stored snapshot (e.g. active profile has no weigh-ins) so widgets never show stale figures.
+    static func clear() {
+        sharedDefaults?.removeObject(forKey: snapshotKey)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
     static func load() -> WidgetSnapshot? {
-        let data = UserDefaults(suiteName: appGroupIdentifier)?.data(forKey: snapshotKey)
-            ?? UserDefaults.standard.data(forKey: snapshotKey)
-        guard let data else { return nil }
-
+        guard let data = sharedDefaults?.data(forKey: snapshotKey) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(WidgetSnapshot.self, from: data)
+        do {
+            return try decoder.decode(WidgetSnapshot.self, from: data)
+        } catch {
+            log.error("Failed to decode WidgetSnapshot: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 }

@@ -5,21 +5,22 @@ import SwiftUI
 
 struct TrendScaleWidgetEntry: TimelineEntry {
     let date: Date
-    let snapshot: WidgetSnapshot
+    /// Live snapshot from the shared App Group; nil until the app has published data.
+    let snapshot: WidgetSnapshot?
 }
 
 struct TrendScaleTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> TrendScaleWidgetEntry {
-        TrendScaleWidgetEntry(date: Date(), snapshot: .placeholder)
+        TrendScaleWidgetEntry(date: Date(), snapshot: WidgetDataBridge.load())
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TrendScaleWidgetEntry) -> Void) {
-        let snapshot = WidgetDataBridge.load() ?? .placeholder
+        let snapshot = WidgetDataBridge.load()
         completion(TrendScaleWidgetEntry(date: Date(), snapshot: snapshot))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TrendScaleWidgetEntry>) -> Void) {
-        let snapshot = WidgetDataBridge.load() ?? .placeholder
+        let snapshot = WidgetDataBridge.load()
         let now = Date()
         let entry = TrendScaleWidgetEntry(date: now, snapshot: snapshot)
         let nextRefresh = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(1800)
@@ -57,23 +58,52 @@ struct TrendScaleWidgetEntryView: View {
     let entry: TrendScaleWidgetEntry
 
     var body: some View {
-        switch family {
-        case .systemSmall:
-            SmallHomeWidgetView(snapshot: entry.snapshot)
-                .containerBackground(WidgetStyle.amoledBlack, for: .widget)
-        case .systemMedium:
-            MediumHomeWidgetView(snapshot: entry.snapshot)
-                .containerBackground(WidgetStyle.amoledBlack, for: .widget)
-        case .accessoryCircular:
-            CircularLockWidgetView(snapshot: entry.snapshot)
-                .containerBackground(.clear, for: .widget)
-        case .accessoryRectangular:
-            RectangularLockWidgetView(snapshot: entry.snapshot)
-                .containerBackground(.clear, for: .widget)
-        default:
-            SmallHomeWidgetView(snapshot: entry.snapshot)
+        if let snapshot = entry.snapshot {
+            liveBody(snapshot)
+        } else {
+            EmptyWidgetView()
                 .containerBackground(WidgetStyle.amoledBlack, for: .widget)
         }
+    }
+
+    @ViewBuilder
+    private func liveBody(_ snapshot: WidgetSnapshot) -> some View {
+        switch family {
+        case .systemSmall:
+            SmallHomeWidgetView(snapshot: snapshot)
+                .containerBackground(WidgetStyle.amoledBlack, for: .widget)
+        case .systemMedium:
+            MediumHomeWidgetView(snapshot: snapshot)
+                .containerBackground(WidgetStyle.amoledBlack, for: .widget)
+        case .accessoryCircular:
+            CircularLockWidgetView(snapshot: snapshot)
+                .containerBackground(.clear, for: .widget)
+        case .accessoryRectangular:
+            RectangularLockWidgetView(snapshot: snapshot)
+                .containerBackground(.clear, for: .widget)
+        default:
+            SmallHomeWidgetView(snapshot: snapshot)
+                .containerBackground(WidgetStyle.amoledBlack, for: .widget)
+        }
+    }
+}
+
+// MARK: - Empty State
+
+private struct EmptyWidgetView: View {
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: "scalemass")
+                .font(.title3)
+            Text("Open TrendScale")
+                .font(.system(size: 12, weight: .semibold))
+                .multilineTextAlignment(.center)
+            Text("to log a weigh-in")
+                .font(.system(size: 10))
+                .foregroundStyle(WidgetStyle.secondaryText)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

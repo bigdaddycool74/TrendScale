@@ -7,6 +7,7 @@ enum WidgetSnapshotSync {
         let computed = summary ?? TrendEngine.analyze(profile: profile)
         guard let smoothedKg = computed.currentTrendWeightKg,
               let rawKg = computed.latestRawWeightKg else {
+            WidgetDataBridge.clear()
             return
         }
 
