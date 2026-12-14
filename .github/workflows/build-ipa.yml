@@ -36,7 +36,13 @@ jobs:
           xcodegen --version
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        run: |
+          xcodegen generate
+          grep -n "CODE_SIGN_ENTITLEMENTS" TrendScale.xcodeproj/project.pbxproj
+          echo "--- TrendScale.entitlements ---"
+          cat TrendScale/TrendScale.entitlements
+          echo "--- TrendScaleWidget.entitlements ---"
+          cat TrendScaleWidget/TrendScaleWidget.entitlements
 
       - name: Build unsigned Release app and widget extension
         run: |
@@ -53,6 +59,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
             clean build
 
       - name: Verify embedded widget extension and package TrendScale.ipa
@@ -82,6 +89,32 @@ jobs:
             echo "Error: TrendScaleWidget.appex missing from Payload/TrendScale.app/PlugIns/"
             exit 1
           fi
+
+          # Remove any hidden dotfiles inside the bundle before ad-hoc signing
+          find Payload/TrendScale.app -name ".*" -exec rm -rf {} +
+
+          # Ad-hoc sign any embedded frameworks if present
+          if [ -d "Payload/TrendScale.app/Frameworks" ]; then
+            for fw in Payload/TrendScale.app/Frameworks/*.framework Payload/TrendScale.app/Frameworks/*.dylib; do
+              if [ -e "${fw}" ]; then
+                codesign --force --sign - "${fw}"
+              fi
+            done
+          fi
+
+          # Ad-hoc sign WidgetKit extension & main app with embedded Mach-O entitlements
+          # so FlareStore / Feather / SideStore preserve com.apple.security.application-groups on re-sign
+          codesign --force --sign - --entitlements TrendScaleWidget/TrendScaleWidget.entitlements Payload/TrendScale.app/PlugIns/TrendScaleWidget.appex
+          echo "=== Embedded entitlements: PlugIns/TrendScaleWidget.appex ==="
+          WIDGET_ENT=$(codesign -d --entitlements :- Payload/TrendScale.app/PlugIns/TrendScaleWidget.appex 2>/dev/null)
+          echo "$WIDGET_ENT"
+          echo "$WIDGET_ENT" | grep -q "group.com.bigdaddycool74.TrendScale" || { echo "::error::Missing App Group entitlement in TrendScaleWidget.appex"; exit 1; }
+
+          codesign --force --sign - --entitlements TrendScale/TrendScale.entitlements Payload/TrendScale.app
+          echo "=== Embedded entitlements: TrendScale.app ==="
+          APP_ENT=$(codesign -d --entitlements :- Payload/TrendScale.app 2>/dev/null)
+          echo "$APP_ENT"
+          echo "$APP_ENT" | grep -q "group.com.bigdaddycool74.TrendScale" || { echo "::error::Missing App Group entitlement in TrendScale.app"; exit 1; }
 
           zip -qry dist/TrendScale.ipa Payload
           rm -rf Payload

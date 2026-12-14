@@ -151,12 +151,71 @@ enum WidgetDataBridge {
     private static let emptyFileName = "widget_empty.marker"
     private static let log = Logger(subsystem: "com.bigdaddycool74.TrendScale", category: "WidgetDataBridge")
 
-    /// Non-nil only when the App Group entitlement is actually granted to this process.
-    static var containerURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
+    /// Candidate App Group identifiers: primary `group.com.bigdaddycool74.TrendScale` first,
+    /// followed by any groups declared in `ALTAppGroups`, `embedded.mobileprovision`, or derived from bundle ID.
+    static var candidateGroupIdentifiers: [String] {
+        var ids: [String] = [appGroupIdentifier]
+
+        if let altGroups = Bundle.main.infoDictionary?["ALTAppGroups"] as? [String] {
+            for group in altGroups where !group.isEmpty && !ids.contains(group) {
+                ids.append(group)
+            }
+        }
+
+        for group in provisionedAppGroups() where !group.isEmpty && !ids.contains(group) {
+            ids.append(group)
+        }
+
+        if let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty {
+            let baseID: String
+            if let range = bundleID.range(of: ".TrendScaleWidget", options: [.backwards, .caseInsensitive]) {
+                baseID = String(bundleID[..<range.lowerBound])
+            } else if let range = bundleID.range(of: ".widget", options: [.backwards, .caseInsensitive]) {
+                baseID = String(bundleID[..<range.lowerBound])
+            } else {
+                baseID = bundleID
+            }
+            let derived = "group.\(baseID)"
+            if !ids.contains(derived) {
+                ids.append(derived)
+            }
+        }
+
+        return ids
     }
 
-    private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroupIdentifier) }
+    /// Reads `com.apple.security.application-groups` from `embedded.mobileprovision` if present,
+    /// allowing automatic discovery when a sideloading tool rewrites App Group identifiers.
+    private static func provisionedAppGroups() -> [String] {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let raw = try? Data(contentsOf: url),
+              let start = raw.range(of: Data("<plist".utf8)),
+              let end = raw.range(of: Data("</plist>".utf8), in: start.lowerBound..<raw.endIndex) else {
+            return []
+        }
+        let plistData = raw.subdata(in: start.lowerBound..<end.upperBound)
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+            return []
+        }
+        return groups
+    }
+
+    /// All App Group container URLs actually granted to this process.
+    private static var resolvedContainers: [(id: String, url: URL)] {
+        candidateGroupIdentifiers.compactMap { id in
+            guard let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) else {
+                return nil
+            }
+            return (id, url)
+        }
+    }
+
+    /// Primary container URL (non-nil only when an App Group entitlement is granted to this process).
+    static var containerURL: URL? {
+        resolvedContainers.first?.url
+    }
 
     static func save(_ snapshot: WidgetSnapshot) {
         let encoder = JSONEncoder()
@@ -165,36 +224,42 @@ enum WidgetDataBridge {
             log.error("Failed to encode WidgetSnapshot")
             return
         }
-        var wrote = false
-        if let dir = containerURL {
+
+        var wroteContainer = false
+        for (groupID, dir) in resolvedContainers {
             do {
                 try data.write(to: dir.appendingPathComponent(fileName), options: .atomic)
                 try? FileManager.default.removeItem(at: dir.appendingPathComponent(emptyFileName))
-                wrote = true
+                wroteContainer = true
             } catch {
-                log.error("Container write failed: \(error.localizedDescription, privacy: .public)")
+                log.error("Container write failed for \(groupID, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
-        } else {
-            log.error("App Group container unavailable for \(appGroupIdentifier, privacy: .public)")
         }
-        if let d = defaults {
-            d.set(data, forKey: snapshotKey)
-            d.set(false, forKey: emptyKey)
-            wrote = true
+        if !wroteContainer {
+            log.error("No App Group container available for \(appGroupIdentifier, privacy: .public)")
         }
-        if !wrote { log.error("No shared store accepted the snapshot") }
+
+        for groupID in candidateGroupIdentifiers {
+            if let defaults = UserDefaults(suiteName: groupID) {
+                defaults.set(data, forKey: snapshotKey)
+                defaults.set(false, forKey: emptyKey)
+            }
+        }
+
         WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// Marks the active profile as having no weigh-ins and removes any stale snapshot.
     static func clear() {
-        if let dir = containerURL {
+        for (_, dir) in resolvedContainers {
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(fileName))
             try? Data("empty".utf8).write(to: dir.appendingPathComponent(emptyFileName), options: .atomic)
         }
-        if let d = defaults {
-            d.removeObject(forKey: snapshotKey)
-            d.set(true, forKey: emptyKey)
+        for groupID in candidateGroupIdentifiers {
+            if let defaults = UserDefaults(suiteName: groupID) {
+                defaults.removeObject(forKey: snapshotKey)
+                defaults.set(true, forKey: emptyKey)
+            }
         }
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -202,22 +267,43 @@ enum WidgetDataBridge {
     static func loadResult() -> WidgetLoadResult {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let dir = containerURL
+        let containers = resolvedContainers
 
+        var snapshots: [WidgetSnapshot] = []
         var sawData = false
-        if let dir, let data = try? Data(contentsOf: dir.appendingPathComponent(fileName)) {
-            sawData = true
-            if let s = try? decoder.decode(WidgetSnapshot.self, from: data) { return .loaded(s) }
+
+        for (_, dir) in containers {
+            if let data = try? Data(contentsOf: dir.appendingPathComponent(fileName)) {
+                sawData = true
+                if let decoded = try? decoder.decode(WidgetSnapshot.self, from: data) {
+                    snapshots.append(decoded)
+                }
+            }
         }
-        if let data = defaults?.data(forKey: snapshotKey) {
-            sawData = true
-            if let s = try? decoder.decode(WidgetSnapshot.self, from: data) { return .loaded(s) }
+
+        for groupID in candidateGroupIdentifiers {
+            if let data = UserDefaults(suiteName: groupID)?.data(forKey: snapshotKey) {
+                sawData = true
+                if let decoded = try? decoder.decode(WidgetSnapshot.self, from: data) {
+                    snapshots.append(decoded)
+                }
+            }
+        }
+
+        if let latest = snapshots.max(by: { $0.updatedAt < $1.updatedAt }) {
+            return .loaded(latest)
         }
         if sawData { return .decodeFailed }
 
-        guard let dir else { return .containerUnavailable }
-        if FileManager.default.fileExists(atPath: dir.appendingPathComponent(emptyFileName).path)
-            || defaults?.bool(forKey: emptyKey) == true {
+        guard !containers.isEmpty else { return .containerUnavailable }
+
+        let hasEmptyMarker = containers.contains { _, dir in
+            FileManager.default.fileExists(atPath: dir.appendingPathComponent(emptyFileName).path)
+        }
+        let hasEmptyDefault = candidateGroupIdentifiers.contains { groupID in
+            UserDefaults(suiteName: groupID)?.bool(forKey: emptyKey) == true
+        }
+        if hasEmptyMarker || hasEmptyDefault {
             return .noWeighIns
         }
         return .notSyncedYet
