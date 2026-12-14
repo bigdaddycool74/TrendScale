@@ -22,6 +22,14 @@ struct WidgetSnapshot: Codable, Equatable {
     let profileName: String
     let updatedAt: Date
 
+    var formattedRaw: String {
+        String(format: "%.1f", rawWeight)
+    }
+
+    var formattedRawWithUnit: String {
+        String(format: "%.1f %@", rawWeight, unit)
+    }
+
     var formattedSmoothed: String {
         String(format: "%.1f", smoothedWeight)
     }

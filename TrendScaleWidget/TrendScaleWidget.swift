@@ -204,8 +204,8 @@ private struct MediumHomeWidgetView: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            // Left: Smoothed Trend Weight + 10-Day Best + Weekly Rate
-            VStack(alignment: .leading, spacing: 6) {
+            // Left: Current Weight (Hero) + Moving Avg Trend + Weekly Rate + 10-Day Best
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     Circle()
                         .fill(accent)
@@ -217,8 +217,8 @@ private struct MediumHomeWidgetView: View {
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(snapshot.formattedSmoothed)
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
+                    Text(snapshot.formattedRaw)
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                         .minimumScaleFactor(0.75)
@@ -227,6 +227,18 @@ private struct MediumHomeWidgetView: View {
                         .font(.caption.weight(.bold))
                         .foregroundStyle(accent)
                 }
+
+                HStack(spacing: 4) {
+                    Text("Trend")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(WidgetStyle.secondaryText)
+                    Text(snapshot.formattedSmoothedWithUnit)
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.92))
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
 
                 Text(snapshot.formattedWeeklyRate)
                     .font(.system(size: 11, weight: .bold, design: .rounded))
